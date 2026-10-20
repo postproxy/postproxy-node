@@ -8,7 +8,7 @@ import type {
   BlueskyConnectionResponse,
   TelegramConnectionResponse,
 } from "../types";
-import type { Platform } from "../constants";
+import type { ConnectionOnboarding, Platform } from "../constants";
 
 export class ProfileGroupsResource {
   private client: PostProxy;
@@ -49,11 +49,18 @@ export class ProfileGroupsResource {
 
   // OAuth platforms require `redirectUrl`. BlueSky and Telegram have dedicated helpers
   // (`connectBluesky`, `connectTelegram`) — prefer those for type-safe payloads.
+  //
+  // `onboarding` picks the flow: Instagram `"instagram"` (default) or
+  // `"facebook"` (Facebook login — needed for reel music); WhatsApp `"api"` or
+  // `"business_app"`. `refreshConnection` re-authorizes an existing profile.
   async initializeConnection(
     id: string,
     platform: Platform,
     redirectUrl?: string,
-    extra: Record<string, unknown> = {},
+    extra: Record<string, unknown> & {
+      onboarding?: ConnectionOnboarding;
+      refresh_connection?: boolean;
+    } = {},
   ): Promise<ConnectionResponse> {
     const body: Record<string, unknown> = { platform, ...extra };
     if (redirectUrl) body.redirect_url = redirectUrl;
@@ -101,11 +108,18 @@ export class ProfileGroupsResource {
     id: string,
     platform: Platform,
     redirectUrl: string,
+    options: { onboarding?: ConnectionOnboarding; refreshConnection?: boolean } = {},
   ): Promise<OAuthConnectionResponse> {
+    const extra: Record<string, unknown> = {};
+    if (options.onboarding) extra.onboarding = options.onboarding;
+    if (options.refreshConnection != null)
+      extra.refresh_connection = options.refreshConnection;
+
     return (await this.initializeConnection(
       id,
       platform,
       redirectUrl,
+      extra,
     )) as OAuthConnectionResponse;
   }
 }

@@ -222,3 +222,87 @@ describe("Profiles Resource", () => {
     );
   });
 });
+
+describe("Profiles Resource — stats, mentions, chat syncs", () => {
+  it("fetches daily stats with attribution", async () => {
+    const { client, getRequests } = createMockClient({
+      responseBody: { data: { profile_id: "p1", records: [{ date: "2026-09-01", impressions: 10, platform_stats: null }], metrics: {} } },
+    });
+    const result = await client.profiles.dailyStats("p1", { placementId: "pl1", from: "2026-09-01", to: "2026-09-30", attribution: "publish" });
+    expect(result.data.records[0].impressions).toBe(10);
+    const url = new URL(getRequests()[0].url);
+    expect(url.pathname).toBe("/api/profiles/p1/daily_stats");
+    expect(url.searchParams.get("attribution")).toBe("publish");
+    expect(url.searchParams.get("placement_id")).toBe("pl1");
+  });
+
+  it("fetches follower history", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { data: { records: [] } } });
+    await client.profiles.followerHistory("p1", { from: "2026-09-01" });
+    const url = new URL(getRequests()[0].url);
+    expect(url.pathname).toBe("/api/profiles/p1/follower_history");
+    expect(url.searchParams.get("from")).toBe("2026-09-01");
+  });
+
+  it("fetches participant status", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { is_verified_user: true, fetched_at: "x" } });
+    const result = await client.profiles.participantStatus("p1", "igsid_1");
+    expect(result.is_verified_user).toBe(true);
+    expect(getRequests()[0].url).toContain("/profiles/p1/participants/igsid_1");
+  });
+
+  it("resolves a LinkedIn mention", async () => {
+    const { client, getRequests } = createMockClient({
+      responseBody: { urn: "urn:li:organization:1", type: "organization", name: "Acme", vanity_name: "acme" },
+    });
+    const result = await client.profiles.resolveMention("p1", "https://www.linkedin.com/company/acme");
+    expect(result.urn).toBe("urn:li:organization:1");
+    expect(new URL(getRequests()[0].url).searchParams.get("url")).toBe("https://www.linkedin.com/company/acme");
+  });
+
+  it("searches Instagram audio", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { data: [{ id: "a1" }] } });
+    await client.profiles.instagramAvailableAudio("p1", { audioType: "music", searchQuery: "summer" });
+    const url = new URL(getRequests()[0].url);
+    expect(url.pathname).toBe("/api/profiles/p1/instagram/available_audio");
+    expect(url.searchParams.get("audio_type")).toBe("music");
+    expect(url.searchParams.get("search_query")).toBe("summer");
+  });
+
+  it("reads and updates a Facebook Page", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { about: "Hi" } });
+    await client.profiles.facebookPage("p1", "page_1", { fields: "about,website" });
+    await client.profiles.updateFacebookPage("p1", "page_1", { about: "New about" });
+    const [read, update] = getRequests();
+    expect(new URL(read.url).searchParams.get("page_id")).toBe("page_1");
+    expect(new URL(read.url).searchParams.get("fields")).toBe("about,website");
+    expect(update.method).toBe("PATCH");
+    expect(update.url).toContain("/profiles/p1/facebook/update_page");
+    expect(update.body).toEqual({ about: "New about", page_id: "page_1" });
+  });
+
+  it("moves a profile to another group", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { id: "p1" } });
+    await client.profiles.assignToGroup("p1", "pg_2");
+    expect(getRequests()[0].method).toBe("PATCH");
+    expect(getRequests()[0].url).toContain("/profiles/p1/assign_to_group");
+    expect(getRequests()[0].body).toEqual({ target_profile_group_id: "pg_2" });
+  });
+
+  it("starts and lists chat backfills", async () => {
+    const { client, getRequests } = createMockClient({
+      responseBody: { id: "cs1", status: "pending", chats_seen: 0, messages_imported: 0 },
+    });
+    const sync = await client.profiles.backfillChats("p1", { from: "2026-01-01T00:00:00Z" });
+    await client.profiles.chatSyncs("p1", { status: "running", perPage: 5 });
+    await client.profiles.chatSync("p1", "cs1");
+    expect(sync.chats_seen).toBe(0);
+    const [start, list, one] = getRequests();
+    expect(start.method).toBe("POST");
+    expect(start.url).toContain("/profiles/p1/backfill_chats");
+    expect(start.body).toEqual({ from: "2026-01-01T00:00:00Z" });
+    expect(new URL(list.url).searchParams.get("status")).toBe("running");
+    expect(new URL(list.url).searchParams.get("per_page")).toBe("5");
+    expect(one.url).toContain("/profiles/p1/chat_syncs/cs1");
+  });
+});

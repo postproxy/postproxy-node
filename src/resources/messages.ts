@@ -5,6 +5,9 @@ import type {
   Message,
   MessageButton,
   MessageCard,
+  MessageElement,
+  MessageLocation,
+  MessageTemplateInput,
   PaginatedResponse,
   QuickReply,
 } from "../types";
@@ -72,6 +75,23 @@ export class MessagesResource {
       buttons?: MessageButton[];
       // Requires `buttons`.
       card?: MessageCard;
+      // Carousel of up to 10 cards (Facebook and Instagram). Can't be combined
+      // with `body`, `buttons` or `card`.
+      elements?: MessageElement[];
+      // WhatsApp only. Send exactly one of `body`, `media`, `template`,
+      // `interactive`, `location` or `contacts`. Outside the 24-hour window
+      // only a `template` gets through.
+      template?: MessageTemplateInput;
+      interactive?: Record<string, unknown>;
+      location?: MessageLocation;
+      contacts?: Record<string, unknown>[];
+      // `"utility"` — send a text message under the utility category.
+      category?: string;
+      linkPreview?: boolean;
+      // Deliver an audio attachment as a voice note.
+      voiceNote?: boolean;
+      // File name shown for a document attachment.
+      filename?: string;
       profileGroupId?: string;
       idempotencyKey?: string;
     } = {},
@@ -86,6 +106,15 @@ export class MessagesResource {
       quickReplies,
       buttons,
       card,
+      elements,
+      template,
+      interactive,
+      location,
+      contacts,
+      category,
+      linkPreview,
+      voiceNote,
+      filename,
       profileGroupId,
       idempotencyKey,
     } = options;
@@ -98,6 +127,8 @@ export class MessagesResource {
       if (tag != null) formData.set("tag", tag);
       if (replyToExternalId != null)
         formData.set("reply_to_external_id", replyToExternalId);
+      if (voiceNote != null) formData.set("voice_note", String(voiceNote));
+      if (filename != null) formData.set("filename", filename);
 
       // URL-based media as text parts
       if (media) {
@@ -132,6 +163,15 @@ export class MessagesResource {
     if (quickReplies != null) json.quick_replies = quickReplies;
     if (buttons != null) json.buttons = buttons;
     if (card != null) json.card = card;
+    if (elements != null) json.elements = elements;
+    if (template != null) json.template = template;
+    if (interactive != null) json.interactive = interactive;
+    if (location != null) json.location = location;
+    if (contacts != null) json.contacts = contacts;
+    if (category != null) json.category = category;
+    if (linkPreview != null) json.link_preview = linkPreview;
+    if (voiceNote != null) json.voice_note = voiceNote;
+    if (filename != null) json.filename = filename;
 
     return (await this.client.request("POST", `/chats/${chatId}/messages`, {
       json,

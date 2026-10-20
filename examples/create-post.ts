@@ -113,6 +113,15 @@ async function main() {
   });
   console.log("Poll post:", pollPost.id);
 
+  // TikTok video with a custom cover uploaded from disk
+  const coverPost = await client.posts.create("Behind the scenes", ["tiktok"], {
+    media: ["https://example.com/bts.mp4"],
+    platforms: {
+      tiktok: { format: "video", cover_file: "./cover.jpg" },
+    },
+  });
+  console.log("Cover post:", coverPost.id);
+
   // Delete a post
   const deleted = await client.posts.delete(post.id);
   console.log("Deleted:", deleted);

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { createMockClient } from "./setup.js";
 import { afterEach, vi } from "vitest";
-import { PostProxy, AuthenticationError, ConflictError, NotFoundError, ValidationError, BadRequestError } from "../src/index.js";
+import { PostProxy, AuthenticationError, ConflictError, NotFoundError, ValidationError, BadRequestError, ForbiddenError, RateLimitError } from "../src/index.js";
 
 describe("PostProxy Client", () => {
   it("sends authorization header", async () => {
@@ -143,5 +143,65 @@ describe("Idempotency-Key", () => {
     const init = fetchSpy.mock.calls[0][1] as RequestInit;
     const headers = init.headers as Record<string, string>;
     expect(headers["Idempotency-Key"]).toBe("key-123");
+  });
+});
+
+describe("Error mapping (real request path)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("throws ForbiddenError on 403", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ error: "Account is past due" }), { status: 403 }),
+    );
+    const client = new PostProxy("k", { baseUrl: "https://mock.postproxy.dev" });
+    await expect(client.profiles.list()).rejects.toThrow(ForbiddenError);
+  });
+
+  it("throws RateLimitError on 429 with retryAfter", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ error: "rate limited" }), {
+        status: 429,
+        headers: { "Retry-After": "30" },
+      }),
+    );
+    const client = new PostProxy("k", { baseUrl: "https://mock.postproxy.dev" });
+    try {
+      await client.profiles.list();
+      expect.unreachable();
+    } catch (error) {
+      expect(error).toBeInstanceOf(RateLimitError);
+      expect((error as RateLimitError).statusCode).toBe(429);
+      expect((error as RateLimitError).retryAfter).toBe(30);
+    }
+  });
+
+  it("sends X-Skip-Duplicate-Check when requested", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(JSON.stringify({}), { status: 200 }));
+    const client = new PostProxy("k", { baseUrl: "https://mock.postproxy.dev" });
+
+    await client.posts.create("hello", ["profile-1"], { skipDuplicateCheck: true });
+    const headers = (fetchSpy.mock.calls[0][1] as RequestInit).headers as Record<string, string>;
+    expect(headers["X-Skip-Duplicate-Check"]).toBe("true");
+
+    await client.posts.create("hello", ["profile-1"]);
+    const headers2 = (fetchSpy.mock.calls[1][1] as RequestInit).headers as Record<string, string>;
+    expect(headers2["X-Skip-Duplicate-Check"]).toBeUndefined();
+  });
+
+  it("returns raw bytes for whatsapp media", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(new Uint8Array([1, 2, 3]), {
+        status: 200,
+        headers: { "Content-Type": "image/jpeg" },
+      }),
+    );
+    const client = new PostProxy("k", { baseUrl: "https://mock.postproxy.dev" });
+    const result = await client.whatsapp.media("prof-1", "pn-1", "media-1");
+    expect(result.contentType).toBe("image/jpeg");
+    expect(new Uint8Array(result.data)).toEqual(new Uint8Array([1, 2, 3]));
   });
 });

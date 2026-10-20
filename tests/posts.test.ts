@@ -476,3 +476,70 @@ describe("Posts Resource", () => {
     expect(body.post_profile_id).toBe("pp-1");
   });
 });
+
+describe("Posts Resource — new platform params", () => {
+  it("accepts { url } media items", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { id: "p" } });
+    await client.posts.create("hi", ["prof_1"], { media: ["https://a.test/1.jpg", { url: "https://a.test/2.jpg" }] });
+    expect((getRequests()[0].body as Record<string, unknown>).media).toEqual([
+      "https://a.test/1.jpg",
+      { url: "https://a.test/2.jpg" },
+    ]);
+  });
+
+  it("sends new platform params in JSON", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { id: "p" } });
+    const platforms = {
+      facebook: { link: "https://acme.test", countries: ["US", "CA"] },
+      instagram: { format: "reel" as const, audio_id: "123", audio_volume: 40, video_volume: 80, trial_strategy: "MANUAL" as const, made_with_ai: true },
+      linkedin: { format: "poll" as const, organization_id: "1", poll_question: "Tabs or spaces?", poll_options: ["Tabs", "Spaces"], poll_duration_days: 3 as const },
+      threads: { topic_tag: "Coffee", alt_text: "A cup" },
+      tiktok: { format: "video" as const, upload_as_draft: true, cover_url: "https://a.test/c.jpg" },
+      twitter: { alt_text: ["one", "two"] },
+    };
+    await client.posts.create("hi", ["prof_1"], { platforms });
+    expect((getRequests()[0].body as Record<string, unknown>).platforms).toEqual(platforms);
+  });
+});
+
+describe("Posts Resource — cover_file", () => {
+  const localFile = new URL("./setup.ts", import.meta.url).pathname;
+
+  it("uploads a local cover_file as multipart even without mediaFiles", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { id: "p" } });
+    await client.posts.create("New video", ["tt-profile"], {
+      media: ["https://a.test/clip.mp4"],
+      platforms: { tiktok: { format: "video", cover_file: localFile } },
+    });
+    const body = getRequests()[0].body;
+    expect(body).toBeInstanceOf(FormData);
+    const fd = body as FormData;
+    const cover = fd.get("platforms[tiktok][cover_file]");
+    expect(cover).toBeInstanceOf(Blob);
+    expect((cover as File).name).toBe("setup.ts");
+    expect(fd.get("platforms[tiktok][format]")).toBe("video");
+    expect(fd.getAll("media[]")).toEqual(["https://a.test/clip.mp4"]);
+  });
+
+  it("uploads a local cover_file on update", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { id: "p" } });
+    await client.posts.update("post-1", {
+      platforms: { youtube: { cover_file: localFile } },
+    });
+    const fd = getRequests()[0].body as FormData;
+    expect(getRequests()[0].method).toBe("PATCH");
+    expect(fd.get("platforms[youtube][cover_file]")).toBeInstanceOf(Blob);
+  });
+
+  it("sends a base64 data URL cover_file as JSON", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { id: "p" } });
+    const dataUrl = "data:image/png;base64,iVBORw0KGgo=";
+    await client.posts.create("Pin", ["pin-profile"], {
+      media: ["https://a.test/v.mp4"],
+      platforms: { pinterest: { board_id: "b1", cover_file: dataUrl } },
+    });
+    const body = getRequests()[0].body as Record<string, unknown>;
+    expect(body).not.toBeInstanceOf(FormData);
+    expect(body.platforms).toEqual({ pinterest: { board_id: "b1", cover_file: dataUrl } });
+  });
+});

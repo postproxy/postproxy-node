@@ -6,6 +6,8 @@ import {
   NotFoundError,
   ValidationError,
   BadRequestError,
+  ForbiddenError,
+  RateLimitError,
 } from "./exceptions";
 import { PostsResource } from "./resources/posts";
 import { ProfilesResource } from "./resources/profiles";
@@ -16,6 +18,11 @@ import { CommentsResource } from "./resources/comments";
 import { ProfileCommentsResource } from "./resources/profile-comments";
 import { ChatsResource } from "./resources/chats";
 import { MessagesResource } from "./resources/messages";
+import { PlacementsResource } from "./resources/placements";
+import { ApiKeysResource } from "./resources/api-keys";
+import { GoogleBusinessResource } from "./resources/google-business";
+import { WhatsAppTemplatesResource } from "./resources/whatsapp-templates";
+import { WhatsAppResource } from "./resources/whatsapp";
 
 export interface PostProxyOptions {
   baseUrl?: string;
@@ -36,6 +43,11 @@ export class PostProxy {
   readonly profileComments: ProfileCommentsResource;
   readonly chats: ChatsResource;
   readonly messages: MessagesResource;
+  readonly placements: PlacementsResource;
+  readonly apiKeys: ApiKeysResource;
+  readonly googleBusiness: GoogleBusinessResource;
+  readonly whatsappTemplates: WhatsAppTemplatesResource;
+  readonly whatsapp: WhatsAppResource;
 
   constructor(apiKey: string, options: PostProxyOptions = {}) {
     this.apiKey = apiKey;
@@ -51,6 +63,11 @@ export class PostProxy {
     this.profileComments = new ProfileCommentsResource(this);
     this.chats = new ChatsResource(this);
     this.messages = new MessagesResource(this);
+    this.placements = new PlacementsResource(this);
+    this.apiKeys = new ApiKeysResource(this);
+    this.googleBusiness = new GoogleBusinessResource(this);
+    this.whatsappTemplates = new WhatsAppTemplatesResource(this);
+    this.whatsapp = new WhatsAppResource(this);
   }
 
   async request(
@@ -62,9 +79,13 @@ export class PostProxy {
       formData?: FormData;
       profileGroupId?: string | null;
       idempotencyKey?: string;
+      headers?: Record<string, string>;
+      // Return the body as an ArrayBuffer instead of parsing JSON.
+      raw?: boolean;
     } = {},
   ): Promise<unknown> {
-    const { params, json, formData, profileGroupId, idempotencyKey } = options;
+    const { params, json, formData, profileGroupId, idempotencyKey, raw } =
+      options;
 
     const url = new URL(`/api${path}`, this.baseUrl);
 
@@ -90,6 +111,10 @@ export class PostProxy {
       headers["Idempotency-Key"] = idempotencyKey;
     }
 
+    if (options.headers) {
+      Object.assign(headers, options.headers);
+    }
+
     let body: string | FormData | undefined;
 
     if (formData) {
@@ -107,6 +132,13 @@ export class PostProxy {
 
     if (response.status === 204) {
       return null;
+    }
+
+    if (raw && response.ok) {
+      return {
+        data: await response.arrayBuffer(),
+        contentType: response.headers.get("content-type"),
+      };
     }
 
     let responseBody: Record<string, unknown> | null = null;
@@ -128,6 +160,16 @@ export class PostProxy {
     switch (response.status) {
       case 401:
         throw new AuthenticationError(message, responseBody);
+      case 403:
+        throw new ForbiddenError(message, responseBody);
+      case 429: {
+        const retryAfter = Number(response.headers.get("retry-after"));
+        throw new RateLimitError(
+          message,
+          responseBody,
+          Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null,
+        );
+      }
       case 404:
         throw new NotFoundError(message, responseBody);
       case 409:

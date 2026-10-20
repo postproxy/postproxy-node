@@ -336,3 +336,43 @@ describe("Comments Resource", () => {
     expect(getRequests()[0].headers["Idempotency-Key"]).toBe("key-42");
   });
 });
+
+describe("Comments Resource — edit, pin, rich private replies", () => {
+  it("edits a comment", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { accepted: true } });
+    const result = await client.comments.edit("post_1", "c_1", "prof_1", "Fixed typo");
+    expect(result.accepted).toBe(true);
+    const req = getRequests()[0];
+    expect(req.method).toBe("PATCH");
+    expect(req.url).toContain("/posts/post_1/comments/c_1?profile_id=prof_1");
+    expect(req.body).toEqual({ body: "Fixed typo" });
+  });
+
+  it("pins and unpins a comment", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { accepted: true } });
+    await client.comments.pin("post_1", "c_1", "prof_1");
+    await client.comments.unpin("post_1", "c_1", "prof_1");
+    expect(getRequests()[0].url).toContain("/comments/c_1/pin?profile_id=prof_1");
+    expect(getRequests()[1].url).toContain("/comments/c_1/unpin?profile_id=prof_1");
+    expect(getRequests().every((r) => r.method === "POST")).toBe(true);
+  });
+
+  it("sends interactive elements in a private reply", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { id: "msg_1" } });
+    await client.comments.privateReply("post_1", "c_1", "prof_1", "", {
+      elements: [{ title: "Sneaker", image_url: "https://img.test/s.jpg", buttons: [{ type: "web_url", title: "Buy", url: "https://shop.test" }] }],
+      quickReplies: [{ title: "More", payload: "MORE" }],
+    });
+    expect(getRequests()[0].body).toEqual({
+      text: "",
+      elements: [{ title: "Sneaker", image_url: "https://img.test/s.jpg", buttons: [{ type: "web_url", title: "Buy", url: "https://shop.test" }] }],
+      quick_replies: [{ title: "More", payload: "MORE" }],
+    });
+  });
+
+  it("filters bulk comments by placement", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { total: 0, page: 1, per_page: 20, data: [] } });
+    await client.comments.listAll({ placementId: "page_1" });
+    expect(new URL(getRequests()[0].url).searchParams.get("placement_id")).toBe("page_1");
+  });
+});

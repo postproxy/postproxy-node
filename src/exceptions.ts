@@ -66,3 +66,30 @@ export class BadRequestError extends PostProxyError {
     this.name = "BadRequestError";
   }
 }
+
+// 403. The account is canceled or past due, or the platform refused the
+// action for lack of permission.
+export class ForbiddenError extends PostProxyError {
+  constructor(
+    message: string,
+    response: Record<string, unknown> | null = null,
+  ) {
+    super(message, 403, response);
+    this.name = "ForbiddenError";
+  }
+}
+
+// 429. The platform is rate-limiting; retry after `retryAfter` seconds.
+export class RateLimitError extends PostProxyError {
+  retryAfter: number | null;
+
+  constructor(
+    message: string,
+    response: Record<string, unknown> | null = null,
+    retryAfter: number | null = null,
+  ) {
+    super(message, 429, response);
+    this.name = "RateLimitError";
+    this.retryAfter = retryAfter;
+  }
+}

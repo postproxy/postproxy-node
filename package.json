@@ -1,6 +1,6 @@
 {
   "name": "postproxy-sdk",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "description": "Official Postproxy SDK for TypeScript/JavaScript",
   "homepage": "https://postproxy.dev",
   "repository": {

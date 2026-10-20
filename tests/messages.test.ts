@@ -267,3 +267,52 @@ describe("Messages Resource", () => {
     expect(getRequests()[0].url).toContain("/messages/msg_111/unreact");
   });
 });
+
+describe("Messages Resource — carousels and WhatsApp payloads", () => {
+  it("sends a carousel", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { id: "msg_1" } });
+    const elements = [
+      { title: "Red", image_url: "https://img.test/r.jpg" },
+      { title: "Blue", subtitle: "Restocked", buttons: [{ type: "postback", title: "Pick", payload: "BLUE" }] },
+    ];
+    await client.messages.send("chat_1", { elements });
+    expect(getRequests()[0].body).toEqual({ elements });
+  });
+
+  it("sends a WhatsApp template", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { id: "msg_1" } });
+    await client.messages.send("chat_1", {
+      template: {
+        name: "order_update",
+        language: "en_US",
+        variables: ["#1234"],
+        button_params: [{ index: 0, sub_type: "url", text: "1234" }],
+      },
+    });
+    expect(getRequests()[0].body).toEqual({
+      template: {
+        name: "order_update",
+        language: "en_US",
+        variables: ["#1234"],
+        button_params: [{ index: 0, sub_type: "url", text: "1234" }],
+      },
+    });
+  });
+
+  it("sends WhatsApp location, contacts and send options", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { id: "msg_1" } });
+    await client.messages.send("chat_1", { location: { latitude: 52.5, longitude: 13.4, name: "Store" } });
+    await client.messages.send("chat_1", { contacts: [{ name: { formatted_name: "Jane" } }] });
+    await client.messages.send("chat_1", { body: "Your code is 1234", category: "utility", linkPreview: false });
+    await client.messages.send("chat_1", { media: ["https://files.test/a.pdf"], filename: "invoice.pdf" });
+    await client.messages.send("chat_1", { media: ["https://files.test/a.ogg"], voiceNote: true });
+    await client.messages.send("chat_1", { interactive: { type: "button", body: { text: "Pick" } } });
+    const bodies = getRequests().map((r) => r.body);
+    expect(bodies[0]).toEqual({ location: { latitude: 52.5, longitude: 13.4, name: "Store" } });
+    expect(bodies[1]).toEqual({ contacts: [{ name: { formatted_name: "Jane" } }] });
+    expect(bodies[2]).toEqual({ body: "Your code is 1234", category: "utility", link_preview: false });
+    expect(bodies[3]).toEqual({ media: ["https://files.test/a.pdf"], filename: "invoice.pdf" });
+    expect(bodies[4]).toEqual({ media: ["https://files.test/a.ogg"], voice_note: true });
+    expect(bodies[5]).toEqual({ interactive: { type: "button", body: { text: "Pick" } } });
+  });
+});

@@ -9,6 +9,7 @@ import type {
   PlatformParams,
   StatsResponse,
   ThreadChildInput,
+  MediaInput,
 } from "../types";
 import type { PostStatus, Platform } from "../constants";
 
@@ -26,6 +27,56 @@ function getMimeType(filePath: string): string {
     webm: "video/webm",
   };
   return mimeTypes[ext ?? ""] ?? "application/octet-stream";
+}
+
+function mediaUrl(item: MediaInput): string {
+  return typeof item === "string" ? item : item.url;
+}
+
+// `cover_file` is a local path unless it's a base64 data URL, which the API
+// takes as a plain string.
+function isLocalCoverFile(value: unknown): value is string {
+  return typeof value === "string" && !value.startsWith("data:");
+}
+
+function hasLocalCoverFile(platforms?: PlatformParams): boolean {
+  if (!platforms) return false;
+  return Object.values(platforms).some((params) =>
+    isLocalCoverFile((params as Record<string, unknown> | undefined)?.cover_file),
+  );
+}
+
+async function fileBlob(filePath: string): Promise<Blob> {
+  const fileData = await readFile(filePath);
+  return new Blob([fileData], { type: getMimeType(filePath) });
+}
+
+// Platform params as flat form fields; a local `cover_file` is attached as a file.
+async function appendPlatformParams(
+  formData: FormData,
+  platforms: PlatformParams,
+): Promise<void> {
+  for (const [platform, params] of Object.entries(platforms)) {
+    if (!params) continue;
+    for (const [key, value] of Object.entries(
+      params as Record<string, unknown>,
+    )) {
+      if (value == null) continue;
+      if (key === "cover_file" && isLocalCoverFile(value)) {
+        formData.set(
+          `platforms[${platform}][${key}]`,
+          await fileBlob(value),
+          basename(value),
+        );
+      } else if (Array.isArray(value)) {
+        for (const item of value) {
+          formData.append(`platforms[${platform}][${key}][]`, String(item));
+        }
+      } else {
+        formData.set(`platforms[${platform}][${key}]`, String(value));
+      }
+    }
+  }
 }
 
 export class PostsResource {
@@ -75,7 +126,7 @@ export class PostsResource {
     body: string,
     profiles: string[],
     options: {
-      media?: string[];
+      media?: MediaInput[];
       mediaFiles?: string[];
       platforms?: PlatformParams;
       thread?: ThreadChildInput[];
@@ -85,15 +136,24 @@ export class PostsResource {
       queuePriority?: string;
       profileGroupId?: string;
       idempotencyKey?: string;
+      // Publish even if an identical post was just submitted (skips the 409).
+      skipDuplicateCheck?: boolean;
     } = {},
   ): Promise<Post> {
-    const { media, mediaFiles, platforms, thread, scheduledAt, draft, queueId, queuePriority, profileGroupId, idempotencyKey } =
+    const { media, mediaFiles, platforms, thread, scheduledAt, draft, queueId, queuePriority, profileGroupId, idempotencyKey, skipDuplicateCheck } =
       options;
+    const headers = skipDuplicateCheck
+      ? { "X-Skip-Duplicate-Check": "true" }
+      : undefined;
 
     const hasThreadFiles = thread?.some((t) => t.mediaFiles && t.mediaFiles.length > 0);
 
     // Use multipart form data for file uploads
-    if ((mediaFiles && mediaFiles.length > 0) || hasThreadFiles) {
+    if (
+      (mediaFiles && mediaFiles.length > 0) ||
+      hasThreadFiles ||
+      hasLocalCoverFile(platforms)
+    ) {
       const formData = new FormData();
       formData.set("post[body]", body);
 
@@ -124,32 +184,13 @@ export class PostsResource {
 
       // Add URL-based media for the parent post
       if (media) {
-        for (const url of media) {
-          formData.append("media[]", url);
+        for (const item of media) {
+          formData.append("media[]", mediaUrl(item));
         }
       }
 
       // Add platform params as flat form fields
-      if (platforms) {
-        for (const [platform, params] of Object.entries(platforms)) {
-          if (!params) continue;
-          for (const [key, value] of Object.entries(
-            params as Record<string, unknown>,
-          )) {
-            if (value == null) continue;
-            if (Array.isArray(value)) {
-              for (const item of value) {
-                formData.append(
-                  `platforms[${platform}][${key}][]`,
-                  String(item),
-                );
-              }
-            } else {
-              formData.set(`platforms[${platform}][${key}]`, String(value));
-            }
-          }
-        }
-      }
+      if (platforms) await appendPlatformParams(formData, platforms);
 
       // Read and attach files
       if (mediaFiles) {
@@ -192,6 +233,7 @@ export class PostsResource {
         formData,
         profileGroupId,
         idempotencyKey,
+        headers,
       })) as Post;
     }
 
@@ -219,15 +261,20 @@ export class PostsResource {
       json: payload,
       profileGroupId,
       idempotencyKey,
+      headers,
     })) as Post;
   }
 
+  // On a published post only `body`, `platforms.youtube.title`,
+  // `platforms.pinterest.title` and `platforms.pinterest.destination_link`
+  // can change; the edit is pushed to the platforms in the background
+  // (`platform_post.edited` / `platform_post.edit_failed` webhooks).
   async update(
     id: string,
     options: {
       body?: string;
       profiles?: string[];
-      media?: string[];
+      media?: MediaInput[];
       mediaFiles?: string[];
       platforms?: PlatformParams;
       thread?: ThreadChildInput[];
@@ -259,7 +306,11 @@ export class PostsResource {
     );
 
     // Use multipart form data for file uploads
-    if ((mediaFiles && mediaFiles.length > 0) || hasThreadFiles) {
+    if (
+      (mediaFiles && mediaFiles.length > 0) ||
+      hasThreadFiles ||
+      hasLocalCoverFile(platforms)
+    ) {
       const formData = new FormData();
 
       if (body != null) formData.set("post[body]", body);
@@ -292,31 +343,12 @@ export class PostsResource {
       }
 
       if (media) {
-        for (const url of media) {
-          formData.append("media[]", url);
+        for (const item of media) {
+          formData.append("media[]", mediaUrl(item));
         }
       }
 
-      if (platforms) {
-        for (const [platform, params] of Object.entries(platforms)) {
-          if (!params) continue;
-          for (const [key, value] of Object.entries(
-            params as Record<string, unknown>,
-          )) {
-            if (value == null) continue;
-            if (Array.isArray(value)) {
-              for (const item of value) {
-                formData.append(
-                  `platforms[${platform}][${key}][]`,
-                  String(item),
-                );
-              }
-            } else {
-              formData.set(`platforms[${platform}][${key}]`, String(value));
-            }
-          }
-        }
-      }
+      if (platforms) await appendPlatformParams(formData, platforms);
 
       if (mediaFiles) {
         for (const filePath of mediaFiles) {

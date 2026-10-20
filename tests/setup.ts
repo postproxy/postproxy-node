@@ -47,6 +47,9 @@ export function createMockClient(options: {
     if (reqOptions.idempotencyKey != null) {
       headers["Idempotency-Key"] = reqOptions.idempotencyKey as string;
     }
+    if (reqOptions.headers) {
+      Object.assign(headers, reqOptions.headers as Record<string, string>);
+    }
 
     requests.push({
       method,

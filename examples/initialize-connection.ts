@@ -13,12 +13,30 @@ async function main() {
   console.log("Profile Groups:", groups);
 
   // Initialize a connection
-  const connection = await client.profileGroups.initializeConnection(
+  const connection = await client.profileGroups.connectOAuth(
     PROFILE_GROUP_ID,
     "instagram",
     "https://your-app.com/callback",
   );
   console.log("Connection URL:", connection.url);
+
+  // Instagram via Facebook login (needed to attach music to reels)
+  const igViaFacebook = await client.profileGroups.connectOAuth(
+    PROFILE_GROUP_ID,
+    "instagram",
+    "https://your-app.com/callback",
+    { onboarding: "facebook" },
+  );
+  console.log("Instagram (Facebook login) URL:", igViaFacebook.url);
+
+  // WhatsApp through the WhatsApp Business app ("api" for the Cloud API)
+  const whatsapp = await client.profileGroups.connectOAuth(
+    PROFILE_GROUP_ID,
+    "whatsapp",
+    "https://your-app.com/callback",
+    { onboarding: "business_app" },
+  );
+  console.log("WhatsApp URL:", whatsapp.url);
 
   // After connecting, list a profile's placements (Pages, channels, locations)
   const { data: placements } = await client.profiles.placements("profile-id");

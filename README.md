@@ -139,6 +139,77 @@ const post = await client.posts.create(
   },
 );
 
+// Media items can be URL strings or { url } objects
+const post = await client.posts.create("Photos", ["profile-id"], {
+  media: ["https://example.com/1.jpg", { url: "https://example.com/2.jpg" }],
+});
+
+// Alt text, AI disclosure, and other per-platform params
+await client.posts.create("Launch day", ["ig-profile", "li-profile", "fb-profile"], {
+  media: ["https://example.com/1.jpg", "https://example.com/2.jpg"],
+  platforms: {
+    instagram: { alt_text: ["Our team", "The product"], made_with_ai: false },
+    linkedin: { alt_text: "Our team and the product", countries: ["US", "CA"], organization_id: "123" },
+    facebook: { countries: ["US"] },
+  },
+});
+
+// Facebook link post (text-only — renders the link preview card)
+await client.posts.create("Read the announcement", ["fb-profile"], {
+  platforms: { facebook: { link: "https://example.com/blog/launch" } },
+});
+
+// LinkedIn poll
+await client.posts.create("Quick question for you all", ["li-profile"], {
+  platforms: {
+    linkedin: {
+      format: "poll",
+      organization_id: "123",
+      poll_question: "Tabs or spaces?",
+      poll_options: ["Tabs", "Spaces"],
+      poll_duration_days: 7, // 1, 3, 7 or 14
+    },
+  },
+});
+
+// Threads topic tag, TikTok draft with a custom cover
+await client.posts.create("New drop", ["threads-profile", "tt-profile"], {
+  media: ["https://example.com/clip.mp4"],
+  platforms: {
+    threads: { topic_tag: "Sneakers" },
+    tiktok: { format: "video", upload_as_draft: true, cover_url: "https://example.com/cover.jpg" },
+  },
+});
+
+// Custom cover image (Instagram, TikTok, YouTube, Pinterest): a hosted URL…
+await client.posts.create("New video", ["yt-profile"], {
+  media: ["https://example.com/video.mp4"],
+  platforms: { youtube: { title: "Launch", cover_url: "https://example.com/cover.jpg" } },
+});
+// …or a local file, uploaded with the post (switches the request to multipart)…
+await client.posts.create("New video", ["tt-profile"], {
+  media: ["https://example.com/video.mp4"],
+  platforms: { tiktok: { format: "video", cover_file: "./cover.jpg" } },
+});
+// …or a base64 data URL
+await client.posts.create("New pin", ["pin-profile"], {
+  media: ["https://example.com/video.mp4"],
+  platforms: { pinterest: { board_id: "board-id", cover_file: "data:image/jpeg;base64,/9j/4AAQ..." } },
+});
+
+// Instagram reel with licensed music (profiles connected via Facebook login).
+// Find an audio_id with client.profiles.instagramAvailableAudio().
+await client.posts.create("Summer vibes", ["ig-profile"], {
+  media: ["https://example.com/reel.mp4"],
+  platforms: {
+    instagram: { format: "reel", audio_id: "1234567890", audio_volume: 60, video_volume: 30 },
+  },
+});
+
+// Skip the duplicate check (otherwise an identical post submitted moments
+// ago raises ConflictError)
+await client.posts.create("Same text again", ["profile-id"], { skipDuplicateCheck: true });
+
 // Schedule a post
 const post = await client.posts.create(
   "Scheduled post",
@@ -153,6 +224,15 @@ const post = await client.posts.publishDraft("post-id");
 // All fields are optional — send only what you want to change
 const updated = await client.posts.update("post-id", {
   body: "Updated content",
+});
+
+// Edit a post that's already published. Only the body, the YouTube title and
+// the Pinterest title / destination_link can change; anything else is a 422.
+// The edit is pushed to the platforms in the background — watch for the
+// platform_post.edited / platform_post.edit_failed webhooks.
+await client.posts.update("published-post-id", {
+  body: "Fixed a typo",
+  platforms: { youtube: { title: "Better title" } },
 });
 
 // Update platform params only (merged with existing)
@@ -189,6 +269,10 @@ const post = await client.posts.create(
   },
 );
 console.log(post.thread); // ThreadChild[]
+// Each thread item is delivered on its own; its platforms[] shows whether it went out
+for (const child of post.thread) {
+  console.log(child.platforms.map((p) => `${p.platform}: ${p.status}`));
+}
 
 // Delete a post
 const result = await client.posts.delete("post-id");
@@ -274,7 +358,11 @@ const isValid = verifySignature(
 
 Subscribe to any of these events (or pass `["*"]` for all):
 
-`post.processed`, `post.imported`, `platform_post.published`, `platform_post.failed`, `platform_post.failed_waiting_for_retry`, `platform_post.insights`, `profile.connected`, `profile.disconnected`, `profile.stats`, `media.failed`, `comment.created`, `profile_comment.created`, `message.received`, `message.sent`, `message.delivered`, `message.read`, `message.edited`, `message.deleted`, `message.failed_waiting_for_retry`, `message.failed`, `reaction.received`.
+- **Posts:** `post.processed`, `post.imported`, `platform_post.published`, `platform_post.failed`, `platform_post.failed_waiting_for_retry`, `platform_post.edited`, `platform_post.edit_failed`, `platform_post.insights`, `media.failed`
+- **Profiles:** `profile.connected`, `profile.disconnected`, `profile.stats`, `profile.placements_synced`, `placement.orphaned`, `placement.restored`
+- **Comments:** `comment.created`, `comment.failed`, `comment.failed_waiting_for_retry`, `comment.delivery_unconfirmed`, `comment.edited`, `comment.edit_failed`, `profile_comment.created`, `profile_comment.failed`, `profile_comment.failed_waiting_for_retry`, `profile_comment.deleted`
+- **Messages:** `message.received`, `message.sent`, `message.delivered`, `message.read`, `message.edited`, `message.deleted`, `message.failed_waiting_for_retry`, `message.failed`, `reaction.received`, `referral.received`
+- **WhatsApp:** `message_template.status_updated`, `message_template.category_updated`, `placement.name_status_updated`, `placement.quality_updated`, `whatsapp.automatic_event`
 
 `parseWebhookEvent` validates the envelope and returns a discriminated union — the `type` field narrows `data` to the right payload type. The `message.*` events share the `MessageEventData` payload (`{ message: Message }`), `reaction.received` uses `ReactionEventData`, and `profile_comment.created` uses `ProfileCommentCreatedData`:
 
@@ -304,6 +392,13 @@ try {
     case "profile_comment.created":
       // event.data is ProfileCommentCreatedData
       console.log(`Review: ${event.data.body}`);
+      break;
+    case "platform_post.edited":
+      console.log("Edit went live on", event.data.platform);
+      break;
+    case "message_template.status_updated":
+      // event.data is MessageTemplateEventData
+      console.log(`${event.data.name}: ${event.data.status}`);
       break;
     // ... other cases are exhaustively typed
   }
@@ -422,6 +517,14 @@ await client.comments.unhide("post-id", "comment-id", "profile-id");
 await client.comments.like("post-id", "comment-id", "profile-id");
 await client.comments.unlike("post-id", "comment-id", "profile-id");
 
+// Edit a comment you published (Facebook and YouTube). Runs in the
+// background — comment.edited / comment.edit_failed report the outcome.
+await client.comments.edit("post-id", "comment-id", "profile-id", "Corrected text");
+
+// Pin / unpin a comment (TikTok)
+await client.comments.pin("post-id", "comment-id", "profile-id");
+await client.comments.unpin("post-id", "comment-id", "profile-id");
+
 // Privately reply to a comment's author via DM (Instagram/Facebook) — returns a Message
 const dm = await client.comments.privateReply(
   "post-id",
@@ -430,6 +533,18 @@ const dm = await client.comments.privateReply(
   "Thanks — DM-ing you the details.",
 );
 console.log(dm.id, dm.chat_id);
+
+// Private replies take the same interactive options as messages.send() —
+// quickReplies, buttons, card, and a carousel of elements (text may be empty
+// then). One private reply per comment, within 7 days of it.
+await client.comments.privateReply("post-id", "comment-id", "profile-id", "", {
+  elements: [
+    { title: "Red sneaker", image_url: "https://cdn.example.com/red.png",
+      buttons: [{ type: "web_url", title: "Shop", url: "https://shop.example.com/red" }] },
+    { title: "Blue sneaker", image_url: "https://cdn.example.com/blue.png",
+      buttons: [{ type: "web_url", title: "Shop", url: "https://shop.example.com/blue" }] },
+  ],
+});
 ```
 
 #### Comments across posts
@@ -445,6 +560,7 @@ top-level or reply, is its own entry linked to its parent by `parent_external_id
 const all = await client.comments.listAll({
   profiles: ["instagram", "prof-abc"],  // profile IDs or network names, mixed
   postIds: ["post-1", "post-2"],        // omit for every post in scope
+  placementId: "page-123",              // one Facebook Page / LinkedIn org
   from: "2026-03-25",
   perPage: 50,                          // max 100
 });
@@ -470,7 +586,7 @@ Results are ordered newest first by receipt time.
 
 ### Direct Messages
 
-Send and receive direct messages (chats + messages) on Facebook Messenger, Instagram, Telegram, and Bluesky. A chat represents a conversation with one participant; messages flow inbound and outbound within it.
+Send and receive direct messages (chats + messages) on Facebook Messenger, Instagram, WhatsApp, Telegram, and Bluesky. A chat represents a conversation with one participant; messages flow inbound and outbound within it.
 
 ```typescript
 // List chats for a DM-capable profile (paginated)
@@ -490,6 +606,13 @@ const c = await client.chats.get(chat.id);
 // Archive / unarchive a chat (Bluesky only)
 await client.chats.archive(chat.id);
 await client.chats.unarchive(chat.id);
+
+// Mark the latest inbound message read (sends the read receipt on WhatsApp)
+await client.chats.markRead(chat.id);
+
+// Typing indicator (Facebook, Instagram, WhatsApp)
+await client.chats.startTyping(chat.id);
+await client.chats.stopTyping(chat.id);
 
 // List messages in a chat (filter by direction/status)
 const messages = await client.messages.list(chat.id, { direction: "inbound" });
@@ -598,6 +721,79 @@ webhook payload. `tapped_action` is derived rather than stored, so it also resol
 taps recorded before Postproxy exposed it, including Instagram ice-breaker taps and
 Telegram callback queries (`kind: "callback_query"`). A tap also opens the 24h window.
 
+#### Carousels (Facebook & Instagram)
+
+`elements` sends a horizontally scrolling carousel of up to 10 cards. Each card needs a
+`title` (≤ 80 chars) plus at least one of `subtitle`, `image_url`, `default_action` or
+`buttons` (≤ 3). A carousel can't be combined with `body`, `buttons` or `card`.
+
+```typescript
+await client.messages.send(chat.id, {
+  elements: [
+    {
+      title: "Red sneaker",
+      subtitle: "$89",
+      image_url: "https://cdn.example.com/red.png",
+      buttons: [{ type: "web_url", title: "Buy", url: "https://shop.example.com/red" }],
+    },
+    {
+      title: "Blue sneaker",
+      subtitle: "$92",
+      image_url: "https://cdn.example.com/blue.png",
+      buttons: [{ type: "postback", title: "Notify me", payload: "NOTIFY:blue" }],
+    },
+  ],
+});
+```
+
+#### WhatsApp
+
+WhatsApp chats run through a phone number, so creating one takes the `placementId` (the
+phone number id from `profiles.placements()`). Send exactly one of `body`, `media`,
+`template`, `interactive`, `location` or `contacts` per message. Outside the 24-hour
+customer service window (`chat.within_messaging_window === false`) only an approved
+template gets through.
+
+```typescript
+const chat = await client.chats.create("wa-profile-id", "15551234567", {
+  placementId: "phone-number-id",
+});
+
+// Template — address it by name (+ language) or id. Variables are positional:
+// header, then body, then dynamic URL buttons.
+await client.messages.send(chat.id, {
+  template: {
+    name: "order_update",
+    language: "en_US",
+    variables: ["Jane", "#1234"],
+    button_params: [{ index: 0, sub_type: "url", text: "1234" }],
+  },
+});
+
+// Location, contacts, and Meta's interactive messages (buttons, lists, ...)
+await client.messages.send(chat.id, {
+  location: { latitude: 52.52, longitude: 13.405, name: "Our store", address: "Main St 1" },
+});
+await client.messages.send(chat.id, {
+  contacts: [{ name: { formatted_name: "Support" }, phones: [{ phone: "+15550000000" }] }],
+});
+await client.messages.send(chat.id, {
+  interactive: {
+    type: "button",
+    body: { text: "Did that help?" },
+    action: { buttons: [{ type: "reply", reply: { id: "yes", title: "Yes" } }] },
+  },
+});
+
+// Send options
+await client.messages.send(chat.id, { body: "https://example.com", linkPreview: true });
+await client.messages.send(chat.id, { media: ["https://example.com/invoice.pdf"], filename: "invoice.pdf" });
+await client.messages.send(chat.id, { media: ["https://example.com/note.ogg"], voiceNote: true });
+```
+
+Templates, number registration, the business profile, groups and more are managed through
+`client.whatsappTemplates` and `client.whatsapp` — see [WhatsApp management](#whatsapp-management).
+
 #### The `HUMAN_AGENT` tag
 
 `HUMAN_AGENT` is Meta's Human Agent message tag, approved for Postproxy on **both
@@ -668,6 +864,40 @@ const placement = await client.profiles.assignPlacementToGroup("profile-id", {
   targetProfileGroupId: "pg-other",
 });
 console.log(placement.profile_group_id); // "pg-other"
+
+// Move the whole profile (with its placements) to another group
+await client.profiles.assignToGroup("profile-id", "pg-other");
+
+// Daily stats and follower history
+const daily = await client.profiles.dailyStats("profile-id", {
+  from: "2026-09-01",
+  to: "2026-09-30",
+  attribution: "publish", // or "received" (default)
+});
+for (const day of daily.data.records) console.log(day.date, day.impressions);
+
+const followers = await client.profiles.followerHistory("profile-id", { from: "2026-09-01" });
+for (const day of followers.data.records) console.log(day.date, day.followers_total);
+
+// Instagram: whether a DM participant is verified / follows you
+const status = await client.profiles.participantStatus("ig-profile-id", "igsid-123");
+
+// LinkedIn: resolve a company page to the URN used to @-mention it
+const mention = await client.profiles.resolveMention("li-profile-id", "https://www.linkedin.com/company/acme");
+console.log(mention.urn); // "urn:li:organization:123"
+
+// Instagram (Facebook login): music for reels — pass the id as platforms.instagram.audio_id
+const audio = await client.profiles.instagramAvailableAudio("ig-profile-id", {
+  audioType: "music", // or "original_sound"
+  searchQuery: "summer",
+});
+
+// Facebook Page about / contact info
+const page = await client.profiles.facebookPage("fb-profile-id", "page-id");
+await client.profiles.updateFacebookPage("fb-profile-id", "page-id", {
+  about: "Coffee roasters since 2010",
+  website: "https://example.com",
+});
 
 // Ice breakers (Instagram DMs): FAQ prompts shown when a user opens a chat
 const { ice_breakers } = await client.profiles.iceBreakers("profile-id");
@@ -748,6 +978,17 @@ behave exactly like ones the poll picks up (`source: "imported"`, `post.imported
 webhook), but a backfill's follow-up work is queued at a lower priority so a deep run
 can't slow down publishing.
 
+#### Chat backfill
+
+`backfillChats()` imports DM history the same way `backfillPosts()` imports posts. Runs
+are `ChatSync` records (`chats_seen`, `messages_imported`, `oldest_updated_at`).
+
+```typescript
+const run = await client.profiles.backfillChats("profile-id", { from: "2026-01-01" });
+const latest = await client.profiles.chatSync("profile-id", run.id);
+const runs = await client.profiles.chatSyncs("profile-id", { status: "completed" });
+```
+
 ### Profile Groups
 
 ```typescript
@@ -774,6 +1015,20 @@ const conn = await client.profileGroups.initializeConnection(
 // For OAuth platforms the response is { url, success }; redirect the user to `url`.
 if ("url" in conn) console.log(conn.url);
 
+// Pick the onboarding flow: Instagram via Facebook login (needed for reel music),
+// WhatsApp via the Cloud API ("api") or the WhatsApp Business app ("business_app").
+await client.profileGroups.connectOAuth("pg-id", "instagram", "https://yourapp.com/callback", {
+  onboarding: "facebook",
+});
+await client.profileGroups.connectOAuth("pg-id", "whatsapp", "https://yourapp.com/callback", {
+  onboarding: "business_app",
+});
+
+// Re-authorize an existing connection
+await client.profileGroups.connectOAuth("pg-id", "linkedin", "https://yourapp.com/callback", {
+  refreshConnection: true,
+});
+
 // Bluesky uses an app password (no OAuth). The response is synchronous.
 const bsky = await client.profileGroups.connectBluesky("pg-id", {
   identifier: "yourname.bsky.social",
@@ -795,6 +1050,144 @@ while (placements.length === 0) {
   if (placements.length === 0) await new Promise((r) => setTimeout(r, 3000));
 }
 console.log("Channels:", placements);
+```
+
+### Placements & API keys
+
+Both require an **account-wide** API key.
+
+```typescript
+// Every placement (Facebook Page, LinkedIn org, WhatsApp number, ...) across groups
+const { data: placements } = await client.placements.list({ perPage: 50 });
+for (const p of placements) {
+  console.log(p.platform, p.name, "via", p.active_profile.name);
+}
+
+// When several connected profiles reach the same placement, pick the one to use
+await client.placements.setActiveProfile("placement-id", "profile-id");
+
+// Group-scoped API keys
+const key = await client.apiKeys.create("CI pipeline", "pg-id");
+console.log(key.token); // shown only once
+const { data: keys } = await client.apiKeys.list();
+await client.apiKeys.delete(key.id);
+```
+
+### Google Business management
+
+Manage a Google Business Profile location's own data — separate from posting to it.
+`locationId` is the placement id from `profiles.placements()`. Google's camelCased
+payloads pass through untouched, so you can PATCH back what you GET; updates take a
+`fields` list naming what to change.
+
+```typescript
+const gbp = client.googleBusiness;
+
+const location = await gbp.location("gbp-profile-id", "location-id");
+await gbp.updateLocation("gbp-profile-id", "location-id", ["websiteUri"], {
+  websiteUri: "https://example.com",
+});
+await gbp.updateHours("gbp-profile-id", "location-id", {
+  fields: ["regularHours"],
+  regularHours: {
+    periods: [{ openDay: "MONDAY", openTime: { hours: 9 }, closeDay: "MONDAY", closeTime: { hours: 17 } }],
+  },
+});
+
+// Categories and attributes
+await gbp.availableLocationCategories("gbp-profile-id", "location-id", "US", { filter: "coffee" });
+const attrs = await gbp.attributes("gbp-profile-id", "location-id");
+await gbp.availableAttributes("gbp-profile-id", "location-id");
+await gbp.updateAttributes("gbp-profile-id", "location-id", [
+  { name: "attributes/has_wi_fi", values: [true] },
+], { attributeMask: ["attributes/has_wi_fi"] });
+
+// Services and food menus
+await gbp.serviceList("gbp-profile-id", "location-id");
+await gbp.updateServiceList("gbp-profile-id", "location-id", [/* serviceItems */]);
+await gbp.foodMenus("gbp-profile-id", "location-id");
+await gbp.updateFoodMenus("gbp-profile-id", "location-id", [/* menus */]);
+
+// Place action links (booking, ordering, ...)
+await gbp.availablePlaceActionTypes("gbp-profile-id", "location-id");
+await gbp.createPlaceActionLink("gbp-profile-id", "location-id", {
+  uri: "https://book.example.com",
+  placeActionType: "APPOINTMENT",
+  isPreferred: true,
+});
+const links = await gbp.placeActionLinks("gbp-profile-id", "location-id");
+await gbp.updatePlaceActionLink("gbp-profile-id", "location-id", "locations/1/placeActionLinks/2", ["uri"], {
+  uri: "https://book.example.com/new",
+});
+await gbp.deletePlaceActionLink("gbp-profile-id", "location-id", "locations/1/placeActionLinks/2");
+
+// Photos and videos
+await gbp.createMedia("gbp-profile-id", "location-id", "https://example.com/storefront.jpg", {
+  category: "EXTERIOR",
+  mediaFormat: "PHOTO",
+});
+const media = await gbp.media("gbp-profile-id", "location-id");
+await gbp.deleteMedia("gbp-profile-id", "location-id", "accounts/1/locations/1/media/9");
+```
+
+### WhatsApp management
+
+`phoneNumberId` is the placement id from `profiles.placements()`.
+
+```typescript
+// Message templates (submitted to Meta for review)
+const tpl = await client.whatsappTemplates.create("wa-profile-id", {
+  name: "order_update",
+  category: "UTILITY",
+  language: "en_US",
+  components: [{ type: "BODY", text: "Hi {{1}}, order {{2}} has shipped." }],
+});
+const { data: templates } = await client.whatsappTemplates.list("wa-profile-id", { status: "APPROVED" });
+await client.whatsappTemplates.get("wa-profile-id", "order_update", { language: "en_US" });
+await client.whatsappTemplates.update("wa-profile-id", tpl.id, { message_send_ttl_seconds: 3600 });
+await client.whatsappTemplates.delete("wa-profile-id", "order_update"); // every language
+await client.whatsappTemplates.library("wa-profile-id", { name: "delivery" });
+
+const wa = client.whatsapp;
+
+// Number registration
+await wa.numberInfo("wa-profile-id", "phone-number-id");
+await wa.requestVerificationCode("wa-profile-id", "phone-number-id", { method: "SMS", language: "en" });
+await wa.verifyPhoneNumber("wa-profile-id", "phone-number-id", "123456");
+await wa.registerPhoneNumber("wa-profile-id", "phone-number-id", "000000"); // two-step PIN
+
+// Business profile, display name, username
+await wa.updateBusinessProfile("wa-profile-id", "phone-number-id", { about: "We reply fast", websites: ["https://example.com"] });
+await wa.updateBusinessProfilePhoto("wa-profile-id", "phone-number-id", { url: "https://example.com/logo.png" });
+await wa.requestDisplayNameChange("wa-profile-id", "phone-number-id", "Acme Coffee");
+await wa.usernameSuggestions("wa-profile-id", "phone-number-id");
+await wa.setUsername("wa-profile-id", "phone-number-id", "acmecoffee");
+
+// Blocked users
+await wa.blockUsers("wa-profile-id", "phone-number-id", ["15551234567"]);
+await wa.blockedUsers("wa-profile-id", "phone-number-id");
+
+// Groups
+const group = await wa.createGroup("wa-profile-id", "phone-number-id", "VIP customers", {
+  joinApprovalMode: "approval_required",
+});
+await wa.createGroupInviteLink("wa-profile-id", "phone-number-id", "group-id");
+await wa.groupJoinRequests("wa-profile-id", "phone-number-id", "group-id");
+await wa.approveGroupJoinRequests("wa-profile-id", "phone-number-id", "group-id", ["15551234567"]);
+
+// Conversions for click-to-WhatsApp ads (account-level, no phone number id)
+await wa.createDataset("wa-profile-id");
+await wa.sendConversionEvent("wa-profile-id", {
+  event_name: "Purchase",
+  event_id: "order-1234",
+  chat_id: "chat-id",
+  currency: "USD",
+  value: 49.0,
+});
+
+// Download inbound media
+const file = await wa.media("wa-profile-id", "phone-number-id", "media-id");
+console.log(file.contentType, file.data.byteLength);
 ```
 
 ### Profile stats
@@ -841,8 +1234,10 @@ import {
   AuthenticationError,   // 401
   BadRequestError,       // 400
   NotFoundError,         // 404
+  ForbiddenError,        // 403
   ConflictError,         // 409
   ValidationError,       // 422
+  RateLimitError,        // 429
 } from "postproxy-sdk";
 
 try {
@@ -861,10 +1256,11 @@ try {
 |---|---|---|
 | 400 | `BadRequestError` | Missing required parameters |
 | 401 | `AuthenticationError` | Invalid, missing, or insufficient API key permissions |
+| 403 | `ForbiddenError` | Account canceled or past due, or the platform refused the action |
 | 404 | `NotFoundError` | Resource does not exist or is not accessible |
 | 409 | `ConflictError` | Duplicate submission (`response.duplicate_post_id`), a backfill already running (`response.profile_sync_id`), or an in-flight `Idempotency-Key` |
 | 422 | `ValidationError` | Validation failed |
-| 429 | `PostProxyError` | Posting rate limit reached |
+| 429 | `RateLimitError` | Posting rate limit reached, or the platform is rate-limiting — `retryAfter` holds the `Retry-After` seconds |
 
 ## Types
 
@@ -880,18 +1276,24 @@ Key types:
 | Type | Fields |
 |---|---|
 | `Post` | id, body, status, scheduled_at, created_at, media, thread, platforms, queue_id, queue_priority |
-| `Profile` | id, name, status, platform, profile_group_id, expires_at, post_count |
+| `Profile` | id, name, username, status, inactive_reason, platform, platform_id, profile_group_id, expires_at, post_count, avatar_url, platform_url, placements_sync_status |
 | `ProfileGroup` | id, name, profiles_count |
 | `Media` | id, type, url, status |
-| `ThreadChild` | id, body, media |
+| `ThreadChild` | id, body, media, platforms |
 | `ThreadChildInput` | body, media |
 | `Webhook` | id, url, events, secret, enabled, description, created_at |
 | `WebhookDelivery` | id, event_id, event_type, response_status, attempt_number, success, attempted_at, created_at |
-| `PlatformResult` | platform, status, params, error, attempted_at, insights |
+| `PlatformResult` | platform, profile_id, profile_name, status, permalink, params, error, error_details, attempted_at, insights, attachments |
 | `ListResponse<T>` | data |
-| `Comment` | id, external_id, body, status, author_username, author_avatar_url, author_external_id, parent_external_id, like_count, is_hidden, permalink, platform_data, posted_at, created_at, replies |
+| `Comment` | id, external_id, body, status, author_username, author_avatar_url, author_external_id, parent_external_id, like_count, is_hidden, permalink, platform_data, external_edited_at, posted_at, created_at, replies |
 | `BulkComment` | Every `Comment` field except `replies`, plus post_id, profile_id, platform — returned by `comments.listAll()` |
-| `PostSync` | id, profile_id, kind, trigger, status, started_at, completed_at, posts_seen, posts_imported, backfill_from, oldest_posted_at, error, created_at |
+| `PostSync` | id, profile_id, placement_id, kind, trigger, status, started_at, completed_at, posts_seen, posts_imported, backfill_from, oldest_posted_at, error, created_at |
+| `ChatSync` | id, profile_id, placement_id, kind, trigger, status, started_at, completed_at, chats_seen, messages_imported, backfill_from, oldest_updated_at, error, created_at |
+| `AccountPlacement` | id, platform, external_id, name, avatar_url, status, active_profile, linked_profiles |
+| `ApiKey` | id, name, profile_group_id, sandbox, token (create only), created_at |
+| `WhatsAppTemplate` | id, external_id, profile_id, name, language, category, status, parameter_format, components, variable_count, created_at, updated_at |
+| `DailyStatsResponse` | data: profile_id, platform, placement_id, attribution, from, to, data_timezone, records, metrics |
+| `FollowerHistoryResponse` | data: profile_id, platform, placement_id, from, to, records (followers_gained/lost/change/total) |
 | `AcceptedResponse` | accepted |
 | `PaginatedResponse<T>` | total, page, per_page, data |
 | `StatsResponse` | data (keyed by post id) |
@@ -906,16 +1308,16 @@ Key types:
 
 | Type | Platform |
 |---|---|
-| `FacebookParams` | format (`post`, `story`), first_comment, page_id |
-| `InstagramParams` | format (`post`, `reel`, `story`), first_comment, collaborators, cover_url, audio_name, trial_strategy, thumb_offset, user_tags |
+| `FacebookParams` | format (`post`, `story`, `reel`), first_comment, page_id, link, alt_text, made_with_ai, countries |
+| `InstagramParams` | format (`post`, `reel`, `story`), first_comment, collaborators, cover_url, cover_file, audio_name, audio_id, audio_volume, video_volume, strip_audio, trial_strategy (`MANUAL`, `SS_PERFORMANCE`), thumb_offset, user_tags, alt_text, made_with_ai |
 | `InstagramUserTag` | username, x, y, media_index |
-| `TikTokParams` | format (`video`, `image`), privacy_status, photo_cover_index, auto_add_music, made_with_ai, disable_comment, disable_duet, disable_stitch, brand_content_toggle, brand_organic_toggle |
-| `LinkedInParams` | format (`post`), organization_id |
-| `YouTubeParams` | format (`post`), title, privacy_status, cover_url, made_for_kids, tags, category_id, contains_synthetic_media |
-| `PinterestParams` | format (`pin`), title, board_id, destination_link, cover_url, thumb_offset |
-| `ThreadsParams` | format (`post`) |
-| `TwitterParams` | format (`post`, `poll`), poll_options (2-4 choices, max 25 chars each; required for `poll`), poll_duration_minutes (5-10080; required for `poll`) |
-| `BlueskyParams` | format (`post`) |
+| `TikTokParams` | format (`video`, `image`), privacy_status, photo_cover_index, auto_add_music, made_with_ai, disable_comment, disable_duet, disable_stitch, brand_content_toggle, brand_organic_toggle, upload_as_draft, cover_url, cover_file, thumb_offset |
+| `LinkedInParams` | format (`post`, `poll`), organization_id, reshare_urn, alt_text, countries, poll_question, poll_options (2-4, max 30 chars), poll_duration_days (1, 3, 7, 14) |
+| `YouTubeParams` | format (`post`), title, privacy_status, cover_url, cover_file, made_for_kids, tags, category_id, contains_synthetic_media |
+| `PinterestParams` | format (`pin`), title, board_id, destination_link, cover_url, cover_file, thumb_offset, alt_text |
+| `ThreadsParams` | format (`post`), alt_text, topic_tag |
+| `TwitterParams` | format (`post`, `poll`), alt_text, poll_options (2-4 choices, max 25 chars each; required for `poll`), poll_duration_minutes (5-10080; required for `poll`) |
+| `BlueskyParams` | format (`post`), alt_text |
 | `TelegramParams` | format (`post`), chat_id (required), parse_mode (`HTML`, `MarkdownV2`), disable_link_preview, disable_notification |
 
 #### Instagram user tags
@@ -951,7 +1353,9 @@ time.
 
 Wrap them in `PlatformParams` when passing to `posts.create()`. Telegram needs a `chat_id` per post — list available chats with `client.profiles.placements(profileId)`.
 
-Supported platforms: facebook, instagram, tiktok, linkedin, youtube, twitter, threads, pinterest, bluesky, telegram, google_business.
+Supported platforms: facebook, instagram, tiktok, linkedin, youtube, twitter, threads, pinterest, bluesky, telegram, google_business, whatsapp (DMs only).
+
+`alt_text` takes a single string or an array matching the order of `media`.
 
 #### Google Business
 

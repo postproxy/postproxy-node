@@ -304,3 +304,53 @@ describe("parseWebhookEvent", () => {
     expect(() => parseWebhookEvent("not json{")).toThrow(WebhookParseError);
   });
 });
+
+describe("parseWebhookEvent — events added since 1.13", () => {
+  const types = [
+    "platform_post.edited",
+    "platform_post.edit_failed",
+    "profile.placements_synced",
+    "placement.orphaned",
+    "placement.restored",
+    "comment.failed",
+    "comment.failed_waiting_for_retry",
+    "comment.delivery_unconfirmed",
+    "comment.edited",
+    "comment.edit_failed",
+    "profile_comment.failed",
+    "profile_comment.failed_waiting_for_retry",
+    "profile_comment.deleted",
+    "referral.received",
+    "message_template.status_updated",
+    "message_template.category_updated",
+    "placement.name_status_updated",
+    "placement.quality_updated",
+    "whatsapp.automatic_event",
+  ];
+
+  for (const type of types) {
+    it(`accepts ${type}`, () => {
+      const event = parseWebhookEvent(envelope(type, { id: "x" }));
+      expect(event.type).toBe(type);
+    });
+  }
+
+  it("narrows message_template.status_updated", () => {
+    const event = parseWebhookEvent(
+      envelope("message_template.status_updated", {
+        id: "tpl_1",
+        external_id: "998877",
+        profile_id: "prof_wa",
+        platform: "whatsapp",
+        name: "order_update",
+        language: "en_US",
+        category: "UTILITY",
+        status: "APPROVED",
+        rejected_reason: null,
+        quality_score: null,
+      }),
+    );
+    if (event.type !== "message_template.status_updated") throw new Error("narrowing failed");
+    expect(event.data.status).toBe("APPROVED");
+  });
+});

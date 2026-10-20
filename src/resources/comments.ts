@@ -3,8 +3,12 @@ import type {
   BulkComment,
   Comment,
   Message,
+  MessageButton,
+  MessageCard,
+  MessageElement,
   PaginatedResponse,
   AcceptedResponse,
+  QuickReply,
 } from "../types";
 
 export class CommentsResource {
@@ -46,10 +50,12 @@ export class CommentsResource {
   // Comments spanning every post in the profile group. Flat: replies come back
   // as their own entries linked by `parent_external_id`, so `total` counts
   // every comment. `profiles` takes profile IDs or network names, mixed.
+  // `placementId` narrows to one page / organization.
   async listAll(
     options: {
       postIds?: string[];
       profiles?: string[];
+      placementId?: string;
       from?: string;
       to?: string;
       page?: number;
@@ -61,6 +67,7 @@ export class CommentsResource {
 
     if (options.postIds != null) params.post_ids = options.postIds.join(",");
     if (options.profiles != null) params.profiles = options.profiles.join(",");
+    if (options.placementId != null) params.placement_id = options.placementId;
     if (options.from != null) params.from = options.from;
     if (options.to != null) params.to = options.to;
     if (options.page != null) params.page = String(options.page);
@@ -115,6 +122,27 @@ export class CommentsResource {
       profileGroupId: options.profileGroupId,
       idempotencyKey: options.idempotencyKey,
     })) as Comment;
+  }
+
+  // Edit a comment you published. Facebook and YouTube only. Runs in the
+  // background — the outcome arrives as `comment.edited` / `comment.edit_failed`.
+  async edit(
+    postId: string,
+    commentId: string,
+    profileId: string,
+    text: string,
+    options: { profileGroupId?: string; idempotencyKey?: string } = {},
+  ): Promise<AcceptedResponse> {
+    return (await this.client.request(
+      "PATCH",
+      `/posts/${postId}/comments/${commentId}`,
+      {
+        params: { profile_id: profileId },
+        json: { body: text },
+        profileGroupId: options.profileGroupId,
+        idempotencyKey: options.idempotencyKey,
+      },
+    )) as AcceptedResponse;
   }
 
   async delete(
@@ -222,25 +250,75 @@ export class CommentsResource {
     )) as AcceptedResponse;
   }
 
+  // TikTok only.
+  async pin(
+    postId: string,
+    commentId: string,
+    profileId: string,
+    options: { profileGroupId?: string; idempotencyKey?: string } = {},
+  ): Promise<AcceptedResponse> {
+    return (await this.client.request(
+      "POST",
+      `/posts/${postId}/comments/${commentId}/pin`,
+      {
+        params: { profile_id: profileId },
+        profileGroupId: options.profileGroupId,
+        idempotencyKey: options.idempotencyKey,
+      },
+    )) as AcceptedResponse;
+  }
+
+  async unpin(
+    postId: string,
+    commentId: string,
+    profileId: string,
+    options: { profileGroupId?: string; idempotencyKey?: string } = {},
+  ): Promise<AcceptedResponse> {
+    return (await this.client.request(
+      "POST",
+      `/posts/${postId}/comments/${commentId}/unpin`,
+      {
+        params: { profile_id: profileId },
+        profileGroupId: options.profileGroupId,
+        idempotencyKey: options.idempotencyKey,
+      },
+    )) as AcceptedResponse;
+  }
+
   // Send a direct message in reply to a comment's author (Instagram/Facebook).
-  // Returns a Message (not a Comment).
+  // Returns a Message (not a Comment). One private reply per comment, within
+  // 7 days of it. `quickReplies`, `buttons`, `card` and `elements` work as in
+  // `messages.send()`; `text` may be empty when sending `elements`.
   async privateReply(
     postId: string,
     commentId: string,
     profileId: string,
     text: string,
-    options: { profileGroupId?: string; idempotencyKey?: string } = {},
+    options: {
+      quickReplies?: QuickReply[];
+      buttons?: MessageButton[];
+      card?: MessageCard;
+      elements?: MessageElement[];
+      profileGroupId?: string;
+      idempotencyKey?: string;
+    } = {},
   ): Promise<Message> {
     const params: Record<string, string> = {
       profile_id: profileId,
     };
+
+    const json: Record<string, unknown> = { text };
+    if (options.quickReplies != null) json.quick_replies = options.quickReplies;
+    if (options.buttons != null) json.buttons = options.buttons;
+    if (options.card != null) json.card = options.card;
+    if (options.elements != null) json.elements = options.elements;
 
     return (await this.client.request(
       "POST",
       `/posts/${postId}/comments/${commentId}/private_reply`,
       {
         params,
-        json: { text },
+        json,
         profileGroupId: options.profileGroupId,
         idempotencyKey: options.idempotencyKey,
       },

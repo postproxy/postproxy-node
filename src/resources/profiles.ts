@@ -1,5 +1,10 @@
 import type { PostProxy } from "../client";
-import type { PostSyncStatus, PostSyncTrigger } from "../constants";
+import type {
+  DailyStatsAttribution,
+  InstagramAudioType,
+  PostSyncStatus,
+  PostSyncTrigger,
+} from "../constants";
 import type {
   Profile,
   Placement,
@@ -11,6 +16,12 @@ import type {
   PostSync,
   SuccessResponse,
   ProfileStatsResponse,
+  DailyStatsResponse,
+  FollowerHistoryResponse,
+  ParticipantStatus,
+  ResolvedMention,
+  ChatSync,
+  InstagramAvailableAudioResponse,
 } from "../types";
 
 export class ProfilesResource {
@@ -65,6 +76,149 @@ export class ProfilesResource {
       params,
       profileGroupId: options.profileGroupId,
     })) as ProfileStatsResponse;
+  }
+
+  // Per-day series. `attribution: "publish"` attributes post metrics to the
+  // day the post was published instead of the day they were received.
+  async dailyStats(
+    id: string,
+    options: {
+      placementId?: string;
+      from?: string;
+      to?: string;
+      attribution?: DailyStatsAttribution;
+      profileGroupId?: string;
+    } = {},
+  ): Promise<DailyStatsResponse> {
+    const params: Record<string, string> = {};
+    if (options.placementId) params.placement_id = options.placementId;
+    if (options.from) params.from = options.from;
+    if (options.to) params.to = options.to;
+    if (options.attribution) params.attribution = options.attribution;
+
+    return (await this.client.request("GET", `/profiles/${id}/daily_stats`, {
+      params,
+      profileGroupId: options.profileGroupId,
+    })) as DailyStatsResponse;
+  }
+
+  async followerHistory(
+    id: string,
+    options: {
+      placementId?: string;
+      from?: string;
+      to?: string;
+      profileGroupId?: string;
+    } = {},
+  ): Promise<FollowerHistoryResponse> {
+    const params: Record<string, string> = {};
+    if (options.placementId) params.placement_id = options.placementId;
+    if (options.from) params.from = options.from;
+    if (options.to) params.to = options.to;
+
+    return (await this.client.request(
+      "GET",
+      `/profiles/${id}/follower_history`,
+      { params, profileGroupId: options.profileGroupId },
+    )) as FollowerHistoryResponse;
+  }
+
+  // Instagram only: whether a DM participant is verified and follows you.
+  async participantStatus(
+    id: string,
+    userId: string,
+    options: { profileGroupId?: string } = {},
+  ): Promise<ParticipantStatus> {
+    return (await this.client.request(
+      "GET",
+      `/profiles/${id}/participants/${encodeURIComponent(userId)}`,
+      { profileGroupId: options.profileGroupId },
+    )) as ParticipantStatus;
+  }
+
+  // LinkedIn only: resolve a company page URL (or vanity name) to the URN used
+  // to @-mention it in a post.
+  async resolveMention(
+    id: string,
+    url: string,
+    options: { profileGroupId?: string } = {},
+  ): Promise<ResolvedMention> {
+    return (await this.client.request("GET", `/profiles/${id}/resolve_mention`, {
+      params: { url },
+      profileGroupId: options.profileGroupId,
+    })) as ResolvedMention;
+  }
+
+  // Music and original sounds an Instagram reel can attach via
+  // `platforms.instagram.audio_id`. Profiles connected via Facebook login only.
+  async instagramAvailableAudio(
+    id: string,
+    options: {
+      audioType?: InstagramAudioType;
+      searchQuery?: string;
+      profileGroupId?: string;
+    } = {},
+  ): Promise<InstagramAvailableAudioResponse> {
+    const params: Record<string, string> = {};
+    if (options.audioType) params.audio_type = options.audioType;
+    if (options.searchQuery) params.search_query = options.searchQuery;
+
+    return (await this.client.request(
+      "GET",
+      `/profiles/${id}/instagram/available_audio`,
+      { params, profileGroupId: options.profileGroupId },
+    )) as InstagramAvailableAudioResponse;
+  }
+
+  // Facebook only. `pageId` is the placement id from `placements()`.
+  async facebookPage(
+    id: string,
+    pageId: string,
+    options: { fields?: string; profileGroupId?: string } = {},
+  ): Promise<Record<string, unknown>> {
+    const params: Record<string, string> = { page_id: pageId };
+    if (options.fields) params.fields = options.fields;
+
+    return (await this.client.request("GET", `/profiles/${id}/facebook/page`, {
+      params,
+      profileGroupId: options.profileGroupId,
+    })) as Record<string, unknown>;
+  }
+
+  // Update the Page's about / contact fields, e.g. `about` (255 characters or
+  // fewer), `description`, `website`, `phone`, `emails`.
+  async updateFacebookPage(
+    id: string,
+    pageId: string,
+    fields: Record<string, unknown>,
+    options: { profileGroupId?: string; idempotencyKey?: string } = {},
+  ): Promise<Record<string, unknown>> {
+    return (await this.client.request(
+      "PATCH",
+      `/profiles/${id}/facebook/update_page`,
+      {
+        json: { ...fields, page_id: pageId },
+        profileGroupId: options.profileGroupId,
+        idempotencyKey: options.idempotencyKey,
+      },
+    )) as Record<string, unknown>;
+  }
+
+  // Move the profile (with its placements) to another profile group.
+  async assignToGroup(
+    id: string,
+    targetProfileGroupId: string,
+    options: { profileGroupId?: string; idempotencyKey?: string } = {},
+  ): Promise<Profile> {
+    return (await this.client.request(
+      "PATCH",
+      `/profiles/${id}/assign_to_group`,
+      {
+        json: { target_profile_group_id: targetProfileGroupId },
+        profileGroupId: options.profileGroupId,
+        idempotencyKey: options.idempotencyKey,
+      },
+    )) as Profile;
   }
 
   async assignPlacementToGroup(
@@ -142,6 +296,58 @@ export class ProfilesResource {
       `/profiles/${id}/post_syncs/${postSyncId}`,
       { profileGroupId: options.profileGroupId },
     )) as PostSync;
+  }
+
+  // Imports DM history back to `from`. Like `backfillPosts()`, runs in the
+  // background and only one runs per profile.
+  async backfillChats(
+    id: string,
+    params: { from: string },
+    options: { profileGroupId?: string; idempotencyKey?: string } = {},
+  ): Promise<ChatSync> {
+    return (await this.client.request(
+      "POST",
+      `/profiles/${id}/backfill_chats`,
+      {
+        json: { from: params.from },
+        profileGroupId: options.profileGroupId,
+        idempotencyKey: options.idempotencyKey,
+      },
+    )) as ChatSync;
+  }
+
+  async chatSyncs(
+    id: string,
+    options: {
+      trigger?: PostSyncTrigger;
+      status?: PostSyncStatus;
+      page?: number;
+      perPage?: number;
+      profileGroupId?: string;
+    } = {},
+  ): Promise<PaginatedResponse<ChatSync>> {
+    const params: Record<string, string> = {};
+    if (options.trigger) params.trigger = options.trigger;
+    if (options.status) params.status = options.status;
+    if (options.page != null) params.page = String(options.page);
+    if (options.perPage != null) params.per_page = String(options.perPage);
+
+    return (await this.client.request("GET", `/profiles/${id}/chat_syncs`, {
+      params,
+      profileGroupId: options.profileGroupId,
+    })) as PaginatedResponse<ChatSync>;
+  }
+
+  async chatSync(
+    id: string,
+    chatSyncId: string,
+    options: { profileGroupId?: string } = {},
+  ): Promise<ChatSync> {
+    return (await this.client.request(
+      "GET",
+      `/profiles/${id}/chat_syncs/${chatSyncId}`,
+      { profileGroupId: options.profileGroupId },
+    )) as ChatSync;
   }
 
   // Ice breakers are supported for Instagram profiles only.

@@ -79,3 +79,27 @@ describe("Chats Resource", () => {
     expect(getRequests()[0].url).toContain("/chats/chat_xyz789/archive");
   });
 });
+
+describe("Chats Resource — read receipts, typing, WhatsApp", () => {
+  it("creates a WhatsApp chat on a placement", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: MOCK_CHAT });
+    await client.chats.create("prof_wa", "15551234567", { placementId: "pn_1" });
+    expect(getRequests()[0].body).toEqual({ participant_external_id: "15551234567", placement_id: "pn_1" });
+  });
+
+  it("marks a chat read", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: MOCK_CHAT });
+    await client.chats.markRead("chat_xyz789");
+    expect(getRequests()[0].method).toBe("POST");
+    expect(getRequests()[0].url).toContain("/chats/chat_xyz789/mark_read");
+  });
+
+  it("starts and stops typing", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { accepted: true } });
+    const started = await client.chats.startTyping("chat_xyz789");
+    await client.chats.stopTyping("chat_xyz789");
+    expect(started.accepted).toBe(true);
+    expect(getRequests()[0].url).toContain("/chats/chat_xyz789/start_typing");
+    expect(getRequests()[1].url).toContain("/chats/chat_xyz789/stop_typing");
+  });
+});

@@ -1,5 +1,5 @@
 import type { PostProxy } from "../client";
-import type { Chat, PaginatedResponse } from "../types";
+import type { AcceptedResponse, Chat, PaginatedResponse } from "../types";
 
 export class ChatsResource {
   private client: PostProxy;
@@ -47,6 +47,8 @@ export class ChatsResource {
     options: {
       participantUsername?: string;
       participantName?: string;
+      // Required for WhatsApp: the phone number id from `profiles.placements()`.
+      placementId?: string;
       profileGroupId?: string;
       idempotencyKey?: string;
     } = {},
@@ -58,6 +60,7 @@ export class ChatsResource {
       json.participant_username = options.participantUsername;
     if (options.participantName != null)
       json.participant_name = options.participantName;
+    if (options.placementId != null) json.placement_id = options.placementId;
 
     return (await this.client.request("POST", `/profiles/${profileId}/chats`, {
       json,
@@ -93,5 +96,37 @@ export class ChatsResource {
       profileGroupId: options.profileGroupId,
       idempotencyKey: options.idempotencyKey,
     })) as Chat;
+  }
+
+  // Mark the latest inbound message as read (shows the read receipt).
+  async markRead(
+    chatId: string,
+    options: { profileGroupId?: string; idempotencyKey?: string } = {},
+  ): Promise<Chat> {
+    return (await this.client.request("POST", `/chats/${chatId}/mark_read`, {
+      profileGroupId: options.profileGroupId,
+      idempotencyKey: options.idempotencyKey,
+    })) as Chat;
+  }
+
+  // Typing indicator. Facebook, Instagram and WhatsApp only.
+  async startTyping(
+    chatId: string,
+    options: { profileGroupId?: string; idempotencyKey?: string } = {},
+  ): Promise<AcceptedResponse> {
+    return (await this.client.request("POST", `/chats/${chatId}/start_typing`, {
+      profileGroupId: options.profileGroupId,
+      idempotencyKey: options.idempotencyKey,
+    })) as AcceptedResponse;
+  }
+
+  async stopTyping(
+    chatId: string,
+    options: { profileGroupId?: string; idempotencyKey?: string } = {},
+  ): Promise<AcceptedResponse> {
+    return (await this.client.request("POST", `/chats/${chatId}/stop_typing`, {
+      profileGroupId: options.profileGroupId,
+      idempotencyKey: options.idempotencyKey,
+    })) as AcceptedResponse;
   }
 }

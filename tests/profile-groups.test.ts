@@ -66,3 +66,22 @@ describe("Profile Groups Resource", () => {
     });
   });
 });
+
+describe("Profile Groups — onboarding", () => {
+  it("passes onboarding and refresh_connection to connectOAuth", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { url: "https://x", success: true } });
+    await client.profileGroups.connectOAuth("pg_1", "instagram", "https://app.test/cb", { onboarding: "facebook", refreshConnection: true });
+    expect(getRequests()[0].body).toEqual({
+      platform: "instagram",
+      redirect_url: "https://app.test/cb",
+      onboarding: "facebook",
+      refresh_connection: true,
+    });
+  });
+
+  it("connects WhatsApp via initializeConnection", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { url: "https://x", success: true } });
+    await client.profileGroups.initializeConnection("pg_1", "whatsapp", "https://app.test/cb", { onboarding: "business_app" });
+    expect(getRequests()[0].body).toEqual({ platform: "whatsapp", redirect_url: "https://app.test/cb", onboarding: "business_app" });
+  });
+});

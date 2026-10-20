@@ -4,6 +4,33 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.14.0] - 2026-10-20
+
+### Added
+
+- **WhatsApp.** `"whatsapp"` joins `Platform`. DMs: `chats.create()` takes `placementId` (the phone number id, required for WhatsApp), and `messages.send()` takes `template` (`MessageTemplateInput`: `id` or `name` + `language`, `variables`, `button_params`, `header_media`, `header_location`), `interactive`, `location`, `contacts`, plus the send options `category`, `linkPreview`, `voiceNote` and `filename`. `Chat` gains `external_placement_id`, `group` and `within_messaging_window`; `Message` gains `template`, `interactive`, `location` and `contacts`.
+- **`client.whatsappTemplates`** — `list`, `get`, `create`, `update`, `delete`, `library` for message templates (`WhatsAppTemplate`).
+- **`client.whatsapp`** — number administration: `numberInfo`, `registerPhoneNumber`, `requestVerificationCode`, `verifyPhoneNumber`, `businessProfile`, `updateBusinessProfile`, `updateBusinessProfilePhoto`, `displayName`, `requestDisplayNameChange`, `username`, `setUsername`, `deleteUsername`, `usernameSuggestions`, blocked users (`blockedUsers`, `blockedUserStatus`, `blockUsers`, `unblockUsers`), groups (`groups`, `createGroup`, `group`, `updateGroup`, `deleteGroup`, `addGroupParticipants`, `removeGroupParticipants`, `createGroupInviteLink`, `groupJoinRequests`, `approveGroupJoinRequests`, `rejectGroupJoinRequests`), conversions (`dataset`, `createDataset`, `sendConversionEvent`) and `media` (returns raw bytes).
+- **`client.googleBusiness`** — manage a Google Business location's own data: `location`, `updateLocation`, `availableLocationCategories`, `updateHours`, `attributes`, `availableAttributes`, `updateAttributes`, `serviceList`, `updateServiceList`, `foodMenus`, `updateFoodMenus`, `placeActionLinks`, `availablePlaceActionTypes`, `createPlaceActionLink`, `updatePlaceActionLink`, `deletePlaceActionLink`, `media`, `createMedia`, `deleteMedia`.
+- **`client.placements`** (`list`, `setActiveProfile`) and **`client.apiKeys`** (`list`, `create`, `delete`) — account-wide keys only.
+- **Profiles:** `assignToGroup`, `dailyStats` (with `attribution`), `followerHistory`, `participantStatus` (Instagram), `resolveMention` (LinkedIn), `instagramAvailableAudio`, `facebookPage` / `updateFacebookPage`, and chat backfill — `backfillChats`, `chatSyncs`, `chatSync` (`ChatSync`). `Profile` gains `username`, `platform_id`, `platform_url`, `avatar_url`, `inactive_reason` and `placements_sync_status`; `Placement` gains `avatar_url`; `PostSync` gains `placement_id`.
+- **Comments:** `edit` (Facebook, YouTube), `pin` / `unpin` (TikTok), `privateReply` accepts `quickReplies`, `buttons`, `card` and `elements`, and `listAll` accepts `placementId`. `Comment` gains `external_edited_at`.
+- **Chats:** `markRead`, `startTyping`, `stopTyping`.
+- **Carousels:** `messages.send({ elements })` with the new `MessageElement` type (up to 10 cards, Facebook and Instagram). `Message.elements` and `Message.story_reply`.
+- **Post params:** `alt_text` (string or per-media array) on Facebook, Instagram, LinkedIn, Bluesky, Threads, Pinterest and Twitter; `made_with_ai` on Instagram and Facebook; Facebook `link` and `countries`; LinkedIn `format: "poll"` with `poll_question` / `poll_options` / `poll_duration_days`, plus `countries` and `reshare_urn`; Threads `topic_tag`; TikTok `upload_as_draft`, `cover_url`, `thumb_offset`; Instagram `audio_id`, `audio_volume`, `video_volume`, `strip_audio`.
+- **`cover_file`** on Instagram, TikTok, YouTube and Pinterest params: a local path is uploaded with the post (the request switches to multipart even without `mediaFiles`); a base64 data URL is sent as-is. Works on `posts.create()` and `posts.update()`.
+- `posts.create({ skipDuplicateCheck: true })` sends `X-Skip-Duplicate-Check`. `media` items may be `{ url }` objects as well as strings.
+- `PlatformResult` gains `profile_id`, `profile_name`, `permalink` and `attachments`; `ThreadChild` gains `platforms`, so you can see whether each item in a thread went out.
+- `profileGroups.connectOAuth()` takes `onboarding` (`"instagram"` / `"facebook"` for Instagram, `"api"` / `"business_app"` for WhatsApp) and `refreshConnection`; both are typed on `initializeConnection()`'s `extra` too.
+- **Webhooks:** `platform_post.edited`, `platform_post.edit_failed`, `profile.placements_synced`, `placement.orphaned`, `placement.restored`, `comment.delivery_unconfirmed`, `comment.edited`, `comment.edit_failed`, `profile_comment.deleted`, `message_template.status_updated`, `message_template.category_updated`, `placement.name_status_updated`, `placement.quality_updated` and `whatsapp.automatic_event`, plus the previously missing `comment.failed`, `comment.failed_waiting_for_retry`, `profile_comment.failed`, `profile_comment.failed_waiting_for_retry` and `referral.received`. `parseWebhookEvent()` threw on these before.
+- `ForbiddenError` (403 — account canceled or past due, or the platform refused) and `RateLimitError` (429, with `retryAfter` from the `Retry-After` header).
+- Examples: `google-business.ts`, `whatsapp-templates.ts`, `whatsapp-groups.ts`, `dm-carousel.ts`, `edit-published-post.ts`; onboarding options in `initialize-connection.ts`.
+
+### Changed
+
+- `InstagramParams.trial_strategy` is now `"MANUAL" | "SS_PERFORMANCE"` (was `boolean`, which the API never accepted).
+- `posts.update()` on a **published** post now edits it on the platforms: only `body`, `platforms.youtube.title`, `platforms.pinterest.title` and `platforms.pinterest.destination_link` may change.
+
 ## [1.13.0] - 2026-08-17
 
 ### Added
