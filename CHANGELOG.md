@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.15.0] - 2026-10-30
+
+### Added
+
+- **Thread control (Facebook & Instagram).** `chats.passThreadControl(chatId, targetAppId, { metadata })`, `takeThreadControl`, `releaseThreadControl`, `requestThreadControl` (each returns the `Chat`, whose `metadata.thread_control` holds the owner) and `chats.threadOwner()` (`ThreadOwner`: `app_id`, `expires_at`).
+- **Instagram collaboration invites** (Facebook login): `profiles.instagramCollaborationInvites(id, { after })`, `acceptInstagramCollaborationInvite`, `declineInstagramCollaborationInvite`.
+- **Pinterest boards:** `profiles.createPinterestBoard(id, name, { description, privacy })` returns the new `Placement`; `profiles.deletePinterestBoard(id, boardId)`.
+- **YouTube playlists:** `profiles.youtubePlaylists(id, { pageToken })`, `createYouTubePlaylist`, `updateYouTubePlaylist`, `deleteYouTubePlaylist` (`YouTubePlaylist`).
+- **Google Business:** `googleBusiness.searchKeywords(profileId, locationId, { fromMonth, toMonth })` (`SearchKeywordsResponse`).
+- **Post params:** Instagram `disable_comment`, `location_id` and (reels) `share_to_feed`; LinkedIn `document_title` and `first_comment`; YouTube `playlist_id`.
+- **Webhooks:** `profile_comment.edited`, `chat.thread_control_changed` (`ThreadControlChangedEventData`) and `chat.thread_control_requested` (`ThreadControlRequestedEventData`). `profile.disconnected` data gains `error` and `error_details`.
+
+### Changed
+
+- `messages.send({ replyToExternalId })` now also works on Instagram chats.
+
 ## [1.14.0] - 2026-10-20
 
 ### Added

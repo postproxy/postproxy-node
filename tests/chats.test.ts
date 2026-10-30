@@ -102,4 +102,41 @@ describe("Chats Resource — read receipts, typing, WhatsApp", () => {
     expect(getRequests()[0].url).toContain("/chats/chat_xyz789/start_typing");
     expect(getRequests()[1].url).toContain("/chats/chat_xyz789/stop_typing");
   });
+
+  it("passes thread control to another app", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: MOCK_CHAT });
+    const chat = await client.chats.passThreadControl("chat_xyz789", "263902037430900", {
+      metadata: "escalated to support",
+    });
+    expect(chat.id).toBe("chat_xyz789");
+    expect(getRequests()[0].method).toBe("POST");
+    expect(getRequests()[0].url).toContain("/chats/chat_xyz789/pass_thread_control");
+    expect(getRequests()[0].body).toEqual({
+      target_app_id: "263902037430900",
+      metadata: "escalated to support",
+    });
+  });
+
+  it("takes, releases and requests thread control", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: MOCK_CHAT });
+    await client.chats.takeThreadControl("chat_xyz789");
+    await client.chats.releaseThreadControl("chat_xyz789", { metadata: "done" });
+    await client.chats.requestThreadControl("chat_xyz789");
+    const [take, release, request] = getRequests();
+    expect(take.url).toContain("/chats/chat_xyz789/take_thread_control");
+    expect(release.url).toContain("/chats/chat_xyz789/release_thread_control");
+    expect(release.body).toEqual({ metadata: "done" });
+    expect(request.url).toContain("/chats/chat_xyz789/request_thread_control");
+    expect(request.method).toBe("POST");
+  });
+
+  it("gets the thread owner", async () => {
+    const { client, getRequests } = createMockClient({
+      responseBody: { app_id: "263902037430900", expires_at: "2026-10-28T12:00:00Z" },
+    });
+    const owner = await client.chats.threadOwner("chat_xyz789");
+    expect(owner.app_id).toBe("263902037430900");
+    expect(getRequests()[0].method).toBe("GET");
+    expect(getRequests()[0].url).toContain("/chats/chat_xyz789/thread_owner");
+  });
 });

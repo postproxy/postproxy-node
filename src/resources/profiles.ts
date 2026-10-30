@@ -2,6 +2,8 @@ import type { PostProxy } from "../client";
 import type {
   DailyStatsAttribution,
   InstagramAudioType,
+  PinterestBoardPrivacy,
+  YouTubePrivacy,
   PostSyncStatus,
   PostSyncTrigger,
 } from "../constants";
@@ -22,6 +24,12 @@ import type {
   ResolvedMention,
   ChatSync,
   InstagramAvailableAudioResponse,
+  InstagramCollaborationInvitesResponse,
+  InstagramCollaborationInviteResult,
+  PinterestBoardDeleted,
+  YouTubePlaylist,
+  YouTubePlaylistsResponse,
+  YouTubePlaylistDeleted,
 } from "../types";
 
 export class ProfilesResource {
@@ -168,6 +176,185 @@ export class ProfilesResource {
       `/profiles/${id}/instagram/available_audio`,
       { params, profileGroupId: options.profileGroupId },
     )) as InstagramAvailableAudioResponse;
+  }
+
+  // Posts from other accounts that invited this Instagram profile as a
+  // collaborator. Profiles connected via Facebook login only.
+  async instagramCollaborationInvites(
+    id: string,
+    options: { after?: string; profileGroupId?: string } = {},
+  ): Promise<InstagramCollaborationInvitesResponse> {
+    const params: Record<string, string> = {};
+    if (options.after) params.after = options.after;
+
+    return (await this.client.request(
+      "GET",
+      `/profiles/${id}/instagram/collaboration_invites`,
+      { params, profileGroupId: options.profileGroupId },
+    )) as InstagramCollaborationInvitesResponse;
+  }
+
+  async acceptInstagramCollaborationInvite(
+    id: string,
+    mediaId: string,
+    options: { profileGroupId?: string; idempotencyKey?: string } = {},
+  ): Promise<InstagramCollaborationInviteResult> {
+    return (await this.client.request(
+      "POST",
+      `/profiles/${id}/instagram/accept_collaboration_invite`,
+      {
+        json: { media_id: mediaId },
+        profileGroupId: options.profileGroupId,
+        idempotencyKey: options.idempotencyKey,
+      },
+    )) as InstagramCollaborationInviteResult;
+  }
+
+  async declineInstagramCollaborationInvite(
+    id: string,
+    mediaId: string,
+    options: { profileGroupId?: string; idempotencyKey?: string } = {},
+  ): Promise<InstagramCollaborationInviteResult> {
+    return (await this.client.request(
+      "POST",
+      `/profiles/${id}/instagram/decline_collaboration_invite`,
+      {
+        json: { media_id: mediaId },
+        profileGroupId: options.profileGroupId,
+        idempotencyKey: options.idempotencyKey,
+      },
+    )) as InstagramCollaborationInviteResult;
+  }
+
+  // Pinterest only. Boards are the profile's placements; the new board's `id`
+  // is the `board_id` you publish to.
+  async createPinterestBoard(
+    id: string,
+    name: string,
+    options: {
+      description?: string;
+      privacy?: PinterestBoardPrivacy;
+      profileGroupId?: string;
+      idempotencyKey?: string;
+    } = {},
+  ): Promise<Placement> {
+    const json: Record<string, unknown> = { name };
+    if (options.description != null) json.description = options.description;
+    if (options.privacy != null) json.privacy = options.privacy;
+
+    return (await this.client.request(
+      "POST",
+      `/profiles/${id}/pinterest/create_board`,
+      {
+        json,
+        profileGroupId: options.profileGroupId,
+        idempotencyKey: options.idempotencyKey,
+      },
+    )) as Placement;
+  }
+
+  // Also deletes every Pin on the board, on Pinterest. Cannot be undone.
+  async deletePinterestBoard(
+    id: string,
+    boardId: string,
+    options: { profileGroupId?: string; idempotencyKey?: string } = {},
+  ): Promise<PinterestBoardDeleted> {
+    return (await this.client.request(
+      "DELETE",
+      `/profiles/${id}/pinterest/delete_board`,
+      {
+        params: { board_id: boardId },
+        profileGroupId: options.profileGroupId,
+        idempotencyKey: options.idempotencyKey,
+      },
+    )) as PinterestBoardDeleted;
+  }
+
+  // YouTube only. Up to 50 playlists per page.
+  async youtubePlaylists(
+    id: string,
+    options: { pageToken?: string; profileGroupId?: string } = {},
+  ): Promise<YouTubePlaylistsResponse> {
+    const params: Record<string, string> = {};
+    if (options.pageToken) params.page_token = options.pageToken;
+
+    return (await this.client.request(
+      "GET",
+      `/profiles/${id}/youtube/playlists`,
+      { params, profileGroupId: options.profileGroupId },
+    )) as YouTubePlaylistsResponse;
+  }
+
+  async createYouTubePlaylist(
+    id: string,
+    title: string,
+    options: {
+      description?: string;
+      privacyStatus?: YouTubePrivacy;
+      profileGroupId?: string;
+      idempotencyKey?: string;
+    } = {},
+  ): Promise<YouTubePlaylist> {
+    const json: Record<string, unknown> = { title };
+    if (options.description != null) json.description = options.description;
+    if (options.privacyStatus != null)
+      json.privacy_status = options.privacyStatus;
+
+    return (await this.client.request(
+      "POST",
+      `/profiles/${id}/youtube/create_playlist`,
+      {
+        json,
+        profileGroupId: options.profileGroupId,
+        idempotencyKey: options.idempotencyKey,
+      },
+    )) as YouTubePlaylist;
+  }
+
+  // Fields left out keep their current value; `description: ""` clears it.
+  async updateYouTubePlaylist(
+    id: string,
+    playlistId: string,
+    options: {
+      title?: string;
+      description?: string;
+      privacyStatus?: YouTubePrivacy;
+      profileGroupId?: string;
+      idempotencyKey?: string;
+    } = {},
+  ): Promise<YouTubePlaylist> {
+    const json: Record<string, unknown> = { playlist_id: playlistId };
+    if (options.title != null) json.title = options.title;
+    if (options.description != null) json.description = options.description;
+    if (options.privacyStatus != null)
+      json.privacy_status = options.privacyStatus;
+
+    return (await this.client.request(
+      "PATCH",
+      `/profiles/${id}/youtube/update_playlist`,
+      {
+        json,
+        profileGroupId: options.profileGroupId,
+        idempotencyKey: options.idempotencyKey,
+      },
+    )) as YouTubePlaylist;
+  }
+
+  // The videos in the playlist are not deleted.
+  async deleteYouTubePlaylist(
+    id: string,
+    playlistId: string,
+    options: { profileGroupId?: string; idempotencyKey?: string } = {},
+  ): Promise<YouTubePlaylistDeleted> {
+    return (await this.client.request(
+      "DELETE",
+      `/profiles/${id}/youtube/delete_playlist`,
+      {
+        params: { playlist_id: playlistId },
+        profileGroupId: options.profileGroupId,
+        idempotencyKey: options.idempotencyKey,
+      },
+    )) as YouTubePlaylistDeleted;
   }
 
   // Facebook only. `pageId` is the placement id from `placements()`.

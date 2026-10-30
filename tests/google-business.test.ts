@@ -100,4 +100,30 @@ describe("Google Business Resource", () => {
     expect(del.method).toBe("DELETE");
     expect(new URL(del.url).searchParams.get("media_name")).toBe("accounts/1/locations/1/media/9");
   });
+
+  it("reads search keywords", async () => {
+    const { client, getRequests } = createMockClient({
+      responseBody: {
+        months: [
+          {
+            month: "2026-07",
+            keywords: [
+              { keyword: "coffee near me", impressions: 245, impressions_threshold: null },
+              { keyword: "acme coffee", impressions: null, impressions_threshold: 15 },
+            ],
+          },
+        ],
+      },
+    });
+    const result = await client.googleBusiness.searchKeywords("prof_gbp", "loc_1", {
+      fromMonth: "2026-07",
+      toMonth: "2026-09",
+    });
+    expect(result.months[0].keywords[1].impressions_threshold).toBe(15);
+    const url = new URL(getRequests()[0].url);
+    expect(url.pathname).toBe(`${BASE}/search_keywords`);
+    expect(url.searchParams.get("location_id")).toBe("loc_1");
+    expect(url.searchParams.get("from_month")).toBe("2026-07");
+    expect(url.searchParams.get("to_month")).toBe("2026-09");
+  });
 });

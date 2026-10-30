@@ -511,6 +511,8 @@ export interface Chat {
   last_inbound_at: string | null;
   last_outbound_at: string | null;
   last_message_at: string | null;
+  // Facebook and Instagram chats carry `thread_control` here once known
+  // (`owner_app_id`, `expires_at`, `updated_at`).
   metadata: Record<string, unknown> | null;
   // Bluesky-only; absent for other platforms.
   archived?: boolean;
@@ -730,6 +732,11 @@ export interface ProfileEventData {
   username: string | null;
   // On `profile.disconnected`: whether a user disconnected it or PostProxy did.
   origin?: "user" | "automated";
+  // On `profile.disconnected` with `origin: "automated"`: why PostProxy
+  // deactivated it, e.g. "Twitter access revoked".
+  error?: string;
+  // Raw platform error behind the disconnect, when available.
+  error_details?: Partial<ErrorDetails> | null;
 }
 
 export interface PlacementEventData {
@@ -831,6 +838,24 @@ export interface ReferralEventData {
   occurred_at?: string;
 }
 
+// Another Meta app passed or took a Facebook / Instagram conversation.
+export interface ThreadControlChangedEventData {
+  chat: WebhookChatData;
+  // Absent when the conversation was idle.
+  previous_owner_app_id?: string | null;
+  new_owner_app_id: string | null;
+  metadata?: string | null;
+  occurred_at?: string;
+}
+
+// Another Meta app asked PostProxy to pass a conversation.
+export interface ThreadControlRequestedEventData {
+  chat: WebhookChatData;
+  requested_owner_app_id: string | null;
+  metadata?: string | null;
+  occurred_at?: string;
+}
+
 export interface MessageTemplateEventData {
   id: string;
   external_id: string | null;
@@ -906,6 +931,7 @@ export type WebhookEvent =
   | BaseWebhookEvent<"profile_comment.created", ProfileCommentCreatedData>
   | BaseWebhookEvent<"profile_comment.failed", ProfileCommentCreatedData>
   | BaseWebhookEvent<"profile_comment.failed_waiting_for_retry", ProfileCommentCreatedData>
+  | BaseWebhookEvent<"profile_comment.edited", ProfileCommentCreatedData>
   | BaseWebhookEvent<"profile_comment.deleted", ProfileCommentCreatedData>
   | BaseWebhookEvent<"message.received", MessageEventData>
   | BaseWebhookEvent<"message.sent", MessageEventData>
@@ -917,6 +943,8 @@ export type WebhookEvent =
   | BaseWebhookEvent<"message.failed", MessageEventData>
   | BaseWebhookEvent<"reaction.received", ReactionEventData>
   | BaseWebhookEvent<"referral.received", ReferralEventData>
+  | BaseWebhookEvent<"chat.thread_control_changed", ThreadControlChangedEventData>
+  | BaseWebhookEvent<"chat.thread_control_requested", ThreadControlRequestedEventData>
   | BaseWebhookEvent<"message_template.status_updated", MessageTemplateEventData>
   | BaseWebhookEvent<"message_template.category_updated", MessageTemplateEventData>
   | BaseWebhookEvent<"placement.name_status_updated", PlacementEventData>
@@ -974,6 +1002,12 @@ export interface InstagramParams {
   user_tags?: InstagramUserTag[];
   alt_text?: AltText;
   made_with_ai?: boolean;
+  // Turn comments off on the post, applied right after publishing. Post, reel.
+  disable_comment?: boolean;
+  // Numeric id of a Facebook Page with an address. Post, reel; not stories.
+  location_id?: string;
+  // Reels only. `false` publishes to the Reels tab only, not the feed/grid.
+  share_to_feed?: boolean;
 }
 
 export interface TikTokParams {
@@ -1012,6 +1046,11 @@ export interface LinkedInParams {
   poll_options?: string[];
   /** 1, 3, 7 (default) or 14. */
   poll_duration_days?: 1 | 3 | 7 | 14;
+  // Title shown above an attached document. Defaults to the file name.
+  document_title?: string;
+  // Posted right after publishing, as the same author (1,250 characters or
+  // fewer). Not on polls; profiles connected before 2026-10-28 must reconnect.
+  first_comment?: string;
 }
 
 export interface YouTubeParams {
@@ -1026,6 +1065,8 @@ export interface YouTubeParams {
   tags?: string[];
   category_id?: string;
   contains_synthetic_media?: boolean;
+  // Add the video to this playlist, from `profiles.youtubePlaylists()`.
+  playlist_id?: string;
 }
 
 export interface PinterestParams {
@@ -1112,4 +1153,82 @@ export interface WhatsAppTemplate {
 export interface InstagramAvailableAudioResponse {
   data: Record<string, unknown>[];
   [key: string]: unknown;
+}
+
+export interface InstagramCollaborationInvite {
+  media_id: string;
+  media_owner_username: string | null;
+  caption: string | null;
+  // Left out by Instagram for videos with copyrighted or licensed audio.
+  media_url?: string | null;
+}
+
+export interface InstagramCollaborationInvitesResponse {
+  collaboration_invites: InstagramCollaborationInvite[];
+  // `null` on the last page.
+  next_cursor: string | null;
+}
+
+export interface InstagramCollaborationInviteResult {
+  media_id: string;
+  accepted?: boolean;
+  declined?: boolean;
+}
+
+// --- Pinterest Models ---
+
+export interface PinterestBoardDeleted {
+  deleted: boolean;
+  board_id: string;
+}
+
+// --- YouTube Models ---
+
+export interface YouTubePlaylist {
+  id: string;
+  title: string;
+  description: string;
+  privacy_status: YouTubePrivacy;
+  item_count: number;
+  thumbnail_url: string | null;
+  published_at: string;
+}
+
+export interface YouTubePlaylistsResponse {
+  data: YouTubePlaylist[];
+  // `null` on the last page.
+  next_page_token: string | null;
+}
+
+export interface YouTubePlaylistDeleted {
+  deleted: boolean;
+  playlist_id: string;
+}
+
+// --- Chat Thread Control ---
+
+// Who controls a Facebook / Instagram conversation. Both `null` when idle.
+export interface ThreadOwner {
+  app_id: string | null;
+  expires_at: string | null;
+}
+
+// --- Google Business Search Keywords ---
+
+export interface SearchKeyword {
+  keyword: string;
+  // `null` for low-volume keywords; see `impressions_threshold`.
+  impressions: number | null;
+  // Upper bound when Google reports no exact count.
+  impressions_threshold: number | null;
+}
+
+export interface SearchKeywordsMonth {
+  // YYYY-MM
+  month: string;
+  keywords: SearchKeyword[];
+}
+
+export interface SearchKeywordsResponse {
+  months: SearchKeywordsMonth[];
 }

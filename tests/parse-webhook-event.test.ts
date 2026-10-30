@@ -326,6 +326,9 @@ describe("parseWebhookEvent — events added since 1.13", () => {
     "placement.name_status_updated",
     "placement.quality_updated",
     "whatsapp.automatic_event",
+    "profile_comment.edited",
+    "chat.thread_control_changed",
+    "chat.thread_control_requested",
   ];
 
   for (const type of types) {

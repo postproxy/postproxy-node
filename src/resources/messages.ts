@@ -66,6 +66,7 @@ export class MessagesResource {
       media?: string[];
       mediaFiles?: string[];
       tag?: string;
+      // Telegram, WhatsApp and Instagram: the `external_id` of the message to quote.
       replyToExternalId?: string;
       replyMarkup?: Record<string, unknown>;
       // Facebook and Instagram only; `422` on Telegram and Bluesky. Sent on the

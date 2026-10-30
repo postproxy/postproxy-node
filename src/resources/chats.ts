@@ -1,5 +1,10 @@
 import type { PostProxy } from "../client";
-import type { AcceptedResponse, Chat, PaginatedResponse } from "../types";
+import type {
+  AcceptedResponse,
+  Chat,
+  PaginatedResponse,
+  ThreadOwner,
+} from "../types";
 
 export class ChatsResource {
   private client: PostProxy;
@@ -128,5 +133,71 @@ export class ChatsResource {
       profileGroupId: options.profileGroupId,
       idempotencyKey: options.idempotencyKey,
     })) as AcceptedResponse;
+  }
+
+  // --- Thread control (Facebook & Instagram) ---
+  //
+  // Meta gives one app at a time control of a conversation when several share
+  // a Page or Instagram inbox. These return the chat, whose
+  // `metadata.thread_control` holds the owner Meta reports back.
+
+  // Hand the conversation to another Meta app, e.g. Page Inbox
+  // `263902037430900` or Instagram Inbox `1217981644879628`.
+  async passThreadControl(
+    chatId: string,
+    targetAppId: string,
+    options: { metadata?: string; profileGroupId?: string; idempotencyKey?: string } = {},
+  ): Promise<Chat> {
+    return this.threadControl(chatId, "pass_thread_control", { target_app_id: targetAppId }, options);
+  }
+
+  // Take the conversation from whichever app holds it. Needs Conversation
+  // Routing; Instagram must be connected via Facebook.
+  async takeThreadControl(
+    chatId: string,
+    options: { metadata?: string; profileGroupId?: string; idempotencyKey?: string } = {},
+  ): Promise<Chat> {
+    return this.threadControl(chatId, "take_thread_control", {}, options);
+  }
+
+  // Give up control; the conversation goes idle.
+  async releaseThreadControl(
+    chatId: string,
+    options: { metadata?: string; profileGroupId?: string; idempotencyKey?: string } = {},
+  ): Promise<Chat> {
+    return this.threadControl(chatId, "release_thread_control", {}, options);
+  }
+
+  // Ask the current owner to pass the conversation. Nothing changes until it
+  // does — watch for `chat.thread_control_changed`.
+  async requestThreadControl(
+    chatId: string,
+    options: { metadata?: string; profileGroupId?: string; idempotencyKey?: string } = {},
+  ): Promise<Chat> {
+    return this.threadControl(chatId, "request_thread_control", {}, options);
+  }
+
+  // Ask Meta who controls the conversation right now.
+  async threadOwner(
+    chatId: string,
+    options: { profileGroupId?: string } = {},
+  ): Promise<ThreadOwner> {
+    return (await this.client.request("GET", `/chats/${chatId}/thread_owner`, {
+      profileGroupId: options.profileGroupId,
+    })) as ThreadOwner;
+  }
+
+  private async threadControl(
+    chatId: string,
+    action: string,
+    json: Record<string, unknown>,
+    options: { metadata?: string; profileGroupId?: string; idempotencyKey?: string },
+  ): Promise<Chat> {
+    if (options.metadata != null) json.metadata = options.metadata;
+    return (await this.client.request("POST", `/chats/${chatId}/${action}`, {
+      json,
+      profileGroupId: options.profileGroupId,
+      idempotencyKey: options.idempotencyKey,
+    })) as Chat;
   }
 }

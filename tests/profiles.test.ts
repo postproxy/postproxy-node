@@ -305,4 +305,79 @@ describe("Profiles Resource — stats, mentions, chat syncs", () => {
     expect(new URL(list.url).searchParams.get("per_page")).toBe("5");
     expect(one.url).toContain("/profiles/p1/chat_syncs/cs1");
   });
+
+  it("lists, accepts and declines Instagram collaboration invites", async () => {
+    const { client, getRequests } = createMockClient({
+      responseBody: {
+        collaboration_invites: [
+          { media_id: "1789", media_owner_username: "partner_brand", caption: "Collab", media_url: "https://x" },
+        ],
+        next_cursor: null,
+      },
+    });
+    const list = await client.profiles.instagramCollaborationInvites("p1", { after: "cur_1" });
+    expect(list.collaboration_invites[0].media_id).toBe("1789");
+    await client.profiles.acceptInstagramCollaborationInvite("p1", "1789");
+    await client.profiles.declineInstagramCollaborationInvite("p1", "1790");
+    const [index, accept, decline] = getRequests();
+    const url = new URL(index.url);
+    expect(url.pathname).toBe("/api/profiles/p1/instagram/collaboration_invites");
+    expect(url.searchParams.get("after")).toBe("cur_1");
+    expect(accept.method).toBe("POST");
+    expect(accept.url).toContain("/profiles/p1/instagram/accept_collaboration_invite");
+    expect(accept.body).toEqual({ media_id: "1789" });
+    expect(decline.url).toContain("/profiles/p1/instagram/decline_collaboration_invite");
+    expect(decline.body).toEqual({ media_id: "1790" });
+  });
+
+  it("creates and deletes Pinterest boards", async () => {
+    const { client, getRequests } = createMockClient({
+      responseBody: { id: "1022", name: "Summer Recipes", avatar_url: null, metadata: {} },
+    });
+    const board = await client.profiles.createPinterestBoard("p1", "Summer Recipes", {
+      description: "Light dinners",
+      privacy: "PROTECTED",
+    });
+    expect(board.id).toBe("1022");
+    await client.profiles.deletePinterestBoard("p1", "1022");
+    const [create, del] = getRequests();
+    expect(create.method).toBe("POST");
+    expect(create.url).toContain("/profiles/p1/pinterest/create_board");
+    expect(create.body).toEqual({ name: "Summer Recipes", description: "Light dinners", privacy: "PROTECTED" });
+    expect(del.method).toBe("DELETE");
+    const delUrl = new URL(del.url);
+    expect(delUrl.pathname).toBe("/api/profiles/p1/pinterest/delete_board");
+    expect(delUrl.searchParams.get("board_id")).toBe("1022");
+  });
+
+  it("manages YouTube playlists", async () => {
+    const playlist = {
+      id: "PL1",
+      title: "Tutorials",
+      description: "",
+      privacy_status: "public",
+      item_count: 3,
+      thumbnail_url: null,
+      published_at: "2026-03-14T09:21:00.000Z",
+    };
+    const { client, getRequests } = createMockClient({
+      responseBody: { data: [playlist], next_page_token: null },
+    });
+    const list = await client.profiles.youtubePlaylists("p1", { pageToken: "tok" });
+    expect(list.data[0].id).toBe("PL1");
+    await client.profiles.createYouTubePlaylist("p1", "Tutorials", { privacyStatus: "unlisted" });
+    await client.profiles.updateYouTubePlaylist("p1", "PL1", { description: "" });
+    await client.profiles.deleteYouTubePlaylist("p1", "PL1");
+    const [index, create, update, del] = getRequests();
+    expect(new URL(index.url).pathname).toBe("/api/profiles/p1/youtube/playlists");
+    expect(new URL(index.url).searchParams.get("page_token")).toBe("tok");
+    expect(create.method).toBe("POST");
+    expect(create.url).toContain("/profiles/p1/youtube/create_playlist");
+    expect(create.body).toEqual({ title: "Tutorials", privacy_status: "unlisted" });
+    expect(update.method).toBe("PATCH");
+    expect(update.url).toContain("/profiles/p1/youtube/update_playlist");
+    expect(update.body).toEqual({ playlist_id: "PL1", description: "" });
+    expect(del.method).toBe("DELETE");
+    expect(new URL(del.url).searchParams.get("playlist_id")).toBe("PL1");
+  });
 });

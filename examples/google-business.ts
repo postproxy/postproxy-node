@@ -50,6 +50,18 @@ async function main() {
     mediaFormat: "PHOTO",
   });
   console.log("Media:", await gbp.media(PROFILE_ID, locationId));
+
+  // Searches that showed the location, month by month
+  const { months } = await gbp.searchKeywords(PROFILE_ID, locationId, {
+    fromMonth: "2026-07",
+    toMonth: "2026-09",
+  });
+  for (const { month, keywords } of months) {
+    for (const k of keywords) {
+      // Low-volume keywords report only an upper bound
+      console.log(month, k.keyword, k.impressions ?? `<${k.impressions_threshold}`);
+    }
+  }
 }
 
 main().catch(console.error);

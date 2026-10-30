@@ -1,6 +1,6 @@
 export const BASE_URL = "https://api.postproxy.dev";
 
-export const VERSION = "1.14.0";
+export const VERSION = "1.15.0";
 
 export type Platform =
   | "facebook"
@@ -66,6 +66,8 @@ export type InstagramTrialStrategy = "MANUAL" | "SS_PERFORMANCE";
 
 export type InstagramAudioType = "music" | "original_sound";
 
+export type PinterestBoardPrivacy = "PUBLIC" | "PROTECTED";
+
 // Facebook and Instagram profiles connect through Facebook login; WhatsApp
 // through the Cloud API or the WhatsApp Business app.
 export type ConnectionOnboarding =
@@ -110,6 +112,7 @@ export const WEBHOOK_EVENT_TYPES = [
   "profile_comment.created",
   "profile_comment.failed",
   "profile_comment.failed_waiting_for_retry",
+  "profile_comment.edited",
   "profile_comment.deleted",
   "message.received",
   "message.sent",
@@ -121,6 +124,8 @@ export const WEBHOOK_EVENT_TYPES = [
   "message.failed",
   "reaction.received",
   "referral.received",
+  "chat.thread_control_changed",
+  "chat.thread_control_requested",
   "message_template.status_updated",
   "message_template.category_updated",
   "placement.name_status_updated",

@@ -360,8 +360,8 @@ Subscribe to any of these events (or pass `["*"]` for all):
 
 - **Posts:** `post.processed`, `post.imported`, `platform_post.published`, `platform_post.failed`, `platform_post.failed_waiting_for_retry`, `platform_post.edited`, `platform_post.edit_failed`, `platform_post.insights`, `media.failed`
 - **Profiles:** `profile.connected`, `profile.disconnected`, `profile.stats`, `profile.placements_synced`, `placement.orphaned`, `placement.restored`
-- **Comments:** `comment.created`, `comment.failed`, `comment.failed_waiting_for_retry`, `comment.delivery_unconfirmed`, `comment.edited`, `comment.edit_failed`, `profile_comment.created`, `profile_comment.failed`, `profile_comment.failed_waiting_for_retry`, `profile_comment.deleted`
-- **Messages:** `message.received`, `message.sent`, `message.delivered`, `message.read`, `message.edited`, `message.deleted`, `message.failed_waiting_for_retry`, `message.failed`, `reaction.received`, `referral.received`
+- **Comments:** `comment.created`, `comment.failed`, `comment.failed_waiting_for_retry`, `comment.delivery_unconfirmed`, `comment.edited`, `comment.edit_failed`, `profile_comment.created`, `profile_comment.failed`, `profile_comment.failed_waiting_for_retry`, `profile_comment.edited`, `profile_comment.deleted`
+- **Messages:** `message.received`, `message.sent`, `message.delivered`, `message.read`, `message.edited`, `message.deleted`, `message.failed_waiting_for_retry`, `message.failed`, `reaction.received`, `referral.received`, `chat.thread_control_changed`, `chat.thread_control_requested`
 - **WhatsApp:** `message_template.status_updated`, `message_template.category_updated`, `placement.name_status_updated`, `placement.quality_updated`, `whatsapp.automatic_event`
 
 `parseWebhookEvent` validates the envelope and returns a discriminated union — the `type` field narrows `data` to the right payload type. The `message.*` events share the `MessageEventData` payload (`{ message: Message }`), `reaction.received` uses `ReactionEventData`, and `profile_comment.created` uses `ProfileCommentCreatedData`:
@@ -395,6 +395,10 @@ try {
       break;
     case "platform_post.edited":
       console.log("Edit went live on", event.data.platform);
+      break;
+    case "chat.thread_control_changed":
+      // event.data is ThreadControlChangedEventData
+      console.log(`Chat ${event.data.chat.id} now owned by ${event.data.new_owner_app_id}`);
       break;
     case "message_template.status_updated":
       // event.data is MessageTemplateEventData
@@ -613,6 +617,14 @@ await client.chats.markRead(chat.id);
 // Typing indicator (Facebook, Instagram, WhatsApp)
 await client.chats.startTyping(chat.id);
 await client.chats.stopTyping(chat.id);
+
+// Thread control (Facebook & Instagram): move the conversation between Meta apps
+// sharing the inbox. Each returns the chat; `metadata.thread_control` holds the owner.
+await client.chats.passThreadControl(chat.id, "263902037430900", { metadata: "escalated to support" });
+await client.chats.takeThreadControl(chat.id);
+await client.chats.releaseThreadControl(chat.id);
+await client.chats.requestThreadControl(chat.id);
+const owner = await client.chats.threadOwner(chat.id); // { app_id, expires_at }
 
 // List messages in a chat (filter by direction/status)
 const messages = await client.messages.list(chat.id, { direction: "inbound" });
@@ -892,6 +904,28 @@ const audio = await client.profiles.instagramAvailableAudio("ig-profile-id", {
   searchQuery: "summer",
 });
 
+// Instagram (Facebook login): incoming collaboration invites
+const { collaboration_invites, next_cursor } =
+  await client.profiles.instagramCollaborationInvites("ig-profile-id");
+await client.profiles.acceptInstagramCollaborationInvite("ig-profile-id", collaboration_invites[0].media_id);
+await client.profiles.declineInstagramCollaborationInvite("ig-profile-id", "17890000000000001");
+
+// Pinterest boards — a board is a placement; its id is the board_id you publish to
+const board = await client.profiles.createPinterestBoard("pin-profile-id", "Summer Recipes", {
+  description: "Light dinners for hot days",
+  privacy: "PUBLIC", // or "PROTECTED"
+});
+await client.profiles.deletePinterestBoard("pin-profile-id", board.id); // also deletes its Pins
+
+// YouTube playlists — publish into one with platforms.youtube.playlist_id
+const { data: playlists, next_page_token } = await client.profiles.youtubePlaylists("yt-profile-id");
+const playlist = await client.profiles.createYouTubePlaylist("yt-profile-id", "Tutorials", {
+  description: "Step-by-step guides",
+  privacyStatus: "public",
+});
+await client.profiles.updateYouTubePlaylist("yt-profile-id", playlist.id, { privacyStatus: "unlisted" });
+await client.profiles.deleteYouTubePlaylist("yt-profile-id", playlist.id);
+
 // Facebook Page about / contact info
 const page = await client.profiles.facebookPage("fb-profile-id", "page-id");
 await client.profiles.updateFacebookPage("fb-profile-id", "page-id", {
@@ -1128,6 +1162,16 @@ await gbp.createMedia("gbp-profile-id", "location-id", "https://example.com/stor
 });
 const media = await gbp.media("gbp-profile-id", "location-id");
 await gbp.deleteMedia("gbp-profile-id", "location-id", "accounts/1/locations/1/media/9");
+
+// Search keywords that showed the location, month by month (max 12 months)
+const { months } = await gbp.searchKeywords("gbp-profile-id", "location-id", {
+  fromMonth: "2026-07",
+  toMonth: "2026-09",
+});
+for (const { month, keywords } of months) {
+  // Low-volume keywords have impressions: null and an impressions_threshold bound
+  for (const k of keywords) console.log(month, k.keyword, k.impressions ?? `<${k.impressions_threshold}`);
+}
 ```
 
 ### WhatsApp management
@@ -1309,11 +1353,11 @@ Key types:
 | Type | Platform |
 |---|---|
 | `FacebookParams` | format (`post`, `story`, `reel`), first_comment, page_id, link, alt_text, made_with_ai, countries |
-| `InstagramParams` | format (`post`, `reel`, `story`), first_comment, collaborators, cover_url, cover_file, audio_name, audio_id, audio_volume, video_volume, strip_audio, trial_strategy (`MANUAL`, `SS_PERFORMANCE`), thumb_offset, user_tags, alt_text, made_with_ai |
+| `InstagramParams` | format (`post`, `reel`, `story`), first_comment, collaborators, cover_url, cover_file, audio_name, audio_id, audio_volume, video_volume, strip_audio, trial_strategy (`MANUAL`, `SS_PERFORMANCE`), thumb_offset, user_tags, alt_text, made_with_ai, disable_comment, location_id, share_to_feed (reels) |
 | `InstagramUserTag` | username, x, y, media_index |
 | `TikTokParams` | format (`video`, `image`), privacy_status, photo_cover_index, auto_add_music, made_with_ai, disable_comment, disable_duet, disable_stitch, brand_content_toggle, brand_organic_toggle, upload_as_draft, cover_url, cover_file, thumb_offset |
-| `LinkedInParams` | format (`post`, `poll`), organization_id, reshare_urn, alt_text, countries, poll_question, poll_options (2-4, max 30 chars), poll_duration_days (1, 3, 7, 14) |
-| `YouTubeParams` | format (`post`), title, privacy_status, cover_url, cover_file, made_for_kids, tags, category_id, contains_synthetic_media |
+| `LinkedInParams` | format (`post`, `poll`), organization_id, reshare_urn, alt_text, countries, poll_question, poll_options (2-4, max 30 chars), poll_duration_days (1, 3, 7, 14), document_title, first_comment |
+| `YouTubeParams` | format (`post`), title, privacy_status, cover_url, cover_file, made_for_kids, tags, category_id, contains_synthetic_media, playlist_id |
 | `PinterestParams` | format (`pin`), title, board_id, destination_link, cover_url, cover_file, thumb_offset, alt_text |
 | `ThreadsParams` | format (`post`), alt_text, topic_tag |
 | `TwitterParams` | format (`post`, `poll`), alt_text, poll_options (2-4 choices, max 25 chars each; required for `poll`), poll_duration_minutes (5-10080; required for `poll`) |

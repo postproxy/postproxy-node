@@ -1,4 +1,5 @@
 import type { PostProxy } from "../client";
+import type { SearchKeywordsResponse } from "../types";
 
 type GbpResponse = Record<string, unknown>;
 
@@ -391,5 +392,24 @@ export class GoogleBusinessResource {
     options: WriteOptions = {},
   ): Promise<GbpResponse> {
     return this.remove(profileId, "delete_media", locationId, { media_name: mediaName }, options);
+  }
+
+  // --- Search keywords ---
+
+  // The searches that showed the location in Google Search and Maps, month by
+  // month. Months are "YYYY-MM"; the range is at most 12 months. Unlike the
+  // rest of this resource, the response is PostProxy-shaped (snake_case).
+  async searchKeywords(
+    profileId: string,
+    locationId: string,
+    options: ReadOptions & { fromMonth?: string; toMonth?: string } = {},
+  ): Promise<SearchKeywordsResponse> {
+    return (await this.read(
+      profileId,
+      "search_keywords",
+      locationId,
+      { from_month: options.fromMonth, to_month: options.toMonth },
+      options,
+    )) as unknown as SearchKeywordsResponse;
   }
 }
