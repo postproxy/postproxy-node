@@ -4,6 +4,32 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.16.0] - 2026-11-30
+
+### Added
+
+- **Ads (private preview).** `client.ads` manages ads on Meta, Google, LinkedIn, Pinterest and TikTok. Campaigns, ad sets and ads share one object (`Ad`, told apart by `kind`); create, update and boost bodies are passed through with the API's snake_case keys (`AdParams`).
+  - `ads.list`, `get`, `create`, `update`, `delete`, `pause`, `resume`, `archive`, `analytics` (`AdAnalytics`), `review` (`AdReview`), `preview` (`AdPreview`), `boostPost`, `tree`, `insights` (`AdInsights`), `searchTargeting`, `browseTargeting` (`AdTargetingOption`) and `dsaRecommendations`.
+  - `ads.accounts`: `list`, `get` (`AdAccount`), `health` (`AdAccountHealth`), `identities` (`AdIdentity`).
+  - `ads.campaigns`: the same CRUD, status and analytics methods plus `updateStatuses` (`CampaignStatusesResult`), `targeting` / `updateTargeting` (`CampaignTargeting`) and `adSchedule` / `updateAdSchedule` (`AdScheduleEntry`).
+  - `ads.adSets`: `list`, `get`, `create`, `update`, `delete`, `pause`, `resume`, `archive`, `analytics`.
+  - `ads.keywords`: `list`, `create`, `update`, `delete`, `listNegative`, `createNegative`, `deleteNegative`, `searchTerms`, `generateIdeas`, `historicalMetrics` (`AdKeyword`, `AdNegativeKeyword`, `AdSearchTerm`, `AdKeywordIdea`).
+- **Errors:** `NotSupportedError` (501, the network has no equivalent for the request) and `ServiceUnavailableError` (503, with `retryAfter`).
+- **Facebook:** `profiles.facebookReelCollaborators(id, postId)` and Page bans — `facebookBlockedUsers(id, pageId, { limit, after })`, `facebookBlockedUserStatus`, `blockFacebookUsers`, `unblockFacebookUsers`.
+- **TikTok:** `profiles.tiktokCreatorInfo(id)` and `profiles.tiktokTrendingMusic(id, { genre, dateRange, countryCode })` (Business login).
+- **Comment attachments:** `comments.create(postId, profileId, text, { media })` attaches one image (Facebook, Threads) or video (Threads); `text` may be `null` when `media` is sent.
+- **Comment-to-DM:** `comment_dm` (`CommentDm`) on Facebook and Instagram params. `posts.update(id, { platforms })` changes it on a published post.
+- **Post params:** Facebook `location_id` and (reels) `collaborators`; TikTok `title` (image posts), `audio_id`, `audio_volume`, `video_volume` and `strip_audio`.
+- `posts.list({ includeMedia, profileId })`; `profiles.backfillPosts` / `backfillChats` take `placementIds`; `profileGroups.initializeConnection()` takes `business` (`ConnectionBusiness`) for WhatsApp.
+- **Webhooks:** `ad.created`, `ad.updated`, `ad.status_changed`, `ad.approved`, `ad.rejected`, `ad.delivery_issue`, `ad.deleted`, the `campaign.*` and `ad_set.*` `created` / `updated` / `status_changed` events (`AdEventData`) and `ad_account.status_changed`, `ad_account.synced`, `ad_account.sync_failed`, `ad_account.spend_synced` (`AdAccountEventData`). Post, imported-post and platform-post payloads gain `placement_id`.
+- `Platform` gains `meta_ads`, `google_ads`, `linkedin_ads`, `pinterest_ads` and `tiktok_ads`: ads connections are profiles of their own, so `profiles.list()` and the `profile.*` webhooks can carry them.
+- Examples: `boost-post.ts`, `manage-ads.ts`.
+
+### Changed
+
+- `comments.create()`'s `text` is now `string | null`.
+- `message.sent` also fires for messages sent from the native apps, and attachments may have the types `ig_story` and `share`.
+
 ## [1.15.0] - 2026-10-30
 
 ### Added

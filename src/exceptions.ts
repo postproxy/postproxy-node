@@ -93,3 +93,30 @@ export class RateLimitError extends PostProxyError {
     this.retryAfter = retryAfter;
   }
 }
+
+// 501. The network has no equivalent for the request, e.g. archiving a Google
+// ad or previewing a LinkedIn one.
+export class NotSupportedError extends PostProxyError {
+  constructor(
+    message: string,
+    response: Record<string, unknown> | null = null,
+  ) {
+    super(message, 501, response);
+    this.name = "NotSupportedError";
+  }
+}
+
+// 503. The API is temporarily unavailable; retry after `retryAfter` seconds.
+export class ServiceUnavailableError extends PostProxyError {
+  retryAfter: number | null;
+
+  constructor(
+    message: string,
+    response: Record<string, unknown> | null = null,
+    retryAfter: number | null = null,
+  ) {
+    super(message, 503, response);
+    this.name = "ServiceUnavailableError";
+    this.retryAfter = retryAfter;
+  }
+}

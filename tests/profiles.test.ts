@@ -380,4 +380,68 @@ describe("Profiles Resource — stats, mentions, chat syncs", () => {
     expect(del.method).toBe("DELETE");
     expect(new URL(del.url).searchParams.get("playlist_id")).toBe("PL1");
   });
+
+  it("reads Facebook reel collaborators", async () => {
+    const { client, getRequests } = createMockClient({
+      responseBody: {
+        post_id: "post_1",
+        collaborators: [{ name: "Partner Page", invite_status: "pending", invitation_link: "https://fb.com/invite" }],
+        fetched_at: "2026-11-20T10:00:00Z",
+        cached: false,
+      },
+    });
+    const result = await client.profiles.facebookReelCollaborators("p1", "post_1");
+    expect(result.collaborators[0].invite_status).toBe("pending");
+    const [req] = getRequests();
+    expect(req.method).toBe("GET");
+    expect(new URL(req.url).pathname).toBe("/api/profiles/p1/facebook/reel_collaborators");
+    expect(new URL(req.url).searchParams.get("post_id")).toBe("post_1");
+  });
+
+  it("manages Facebook Page bans", async () => {
+    const { client, getRequests } = createMockClient({
+      responseBody: { blocked_users: [{ user_id: "101", name: "Spammer" }], next_cursor: "cur_2" },
+    });
+    const list = await client.profiles.facebookBlockedUsers("p1", "page_1", { limit: 10, after: "cur_1" });
+    expect(list.next_cursor).toBe("cur_2");
+    await client.profiles.facebookBlockedUserStatus("p1", "page_1", "101");
+    await client.profiles.blockFacebookUsers("p1", "page_1", ["101", "102"]);
+    await client.profiles.unblockFacebookUsers("p1", "page_1", ["101"]);
+    const [index, status, block, unblock] = getRequests();
+    expect(new URL(index.url).pathname).toBe("/api/profiles/p1/facebook/blocked_users");
+    expect(Object.fromEntries(new URL(index.url).searchParams)).toEqual({ page_id: "page_1", limit: "10", after: "cur_1" });
+    expect(new URL(status.url).pathname).toBe("/api/profiles/p1/facebook/blocked_user_status");
+    expect(Object.fromEntries(new URL(status.url).searchParams)).toEqual({ page_id: "page_1", user: "101" });
+    expect(block.method).toBe("POST");
+    expect(block.url).toContain("/profiles/p1/facebook/block_users");
+    expect(block.body).toEqual({ page_id: "page_1", users: ["101", "102"] });
+    expect(unblock.method).toBe("POST");
+    expect(unblock.url).toContain("/profiles/p1/facebook/unblock_users");
+    expect(unblock.body).toEqual({ page_id: "page_1", users: ["101"] });
+  });
+
+  it("reads TikTok creator info and trending music", async () => {
+    const { client, getRequests } = createMockClient({
+      responseBody: { data: [{ commercial_music_id: "m1", commercial_music_name: "Song", genres: ["POP"] }] },
+    });
+    await client.profiles.tiktokCreatorInfo("p1");
+    const music = await client.profiles.tiktokTrendingMusic("p1", { genre: "POP", dateRange: "30DAY", countryCode: "DE" });
+    expect(music.data[0].commercial_music_id).toBe("m1");
+    const [info, trending] = getRequests();
+    expect(info.method).toBe("GET");
+    expect(new URL(info.url).pathname).toBe("/api/profiles/p1/tiktok/creator_info");
+    expect(new URL(trending.url).pathname).toBe("/api/profiles/p1/tiktok/trending_music");
+    expect(Object.fromEntries(new URL(trending.url).searchParams)).toEqual({ genre: "POP", date_range: "30DAY", country_code: "DE" });
+  });
+
+  it("limits backfills to placements", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { id: "sync_1" } });
+    await client.profiles.backfillPosts("p1", { from: "2026-01-01", placementIds: ["page_1"] });
+    await client.profiles.backfillChats("p1", { from: "2026-01-01", placementIds: ["page_1", "page_2"] });
+    await client.profiles.backfillPosts("p1", { from: "2026-01-01" });
+    const [posts, chats, plain] = getRequests();
+    expect(posts.body).toEqual({ from: "2026-01-01", placement_ids: ["page_1"] });
+    expect(chats.body).toEqual({ from: "2026-01-01", placement_ids: ["page_1", "page_2"] });
+    expect(plain.body).toEqual({ from: "2026-01-01" });
+  });
 });

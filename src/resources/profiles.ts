@@ -6,6 +6,7 @@ import type {
   YouTubePrivacy,
   PostSyncStatus,
   PostSyncTrigger,
+  TikTokMusicDateRange,
 } from "../constants";
 import type {
   Profile,
@@ -30,7 +31,22 @@ import type {
   YouTubePlaylist,
   YouTubePlaylistsResponse,
   YouTubePlaylistDeleted,
+  FacebookReelCollaboratorsResponse,
+  FacebookBlockedUsersResponse,
+  FacebookBlockedUserStatus,
+  FacebookBlockUsersResult,
+  TikTokCreatorInfoResponse,
+  TikTokTrendingMusicResponse,
 } from "../types";
+
+function backfillBody(params: {
+  from: string;
+  placementIds?: string[];
+}): Record<string, unknown> {
+  const json: Record<string, unknown> = { from: params.from };
+  if (params.placementIds != null) json.placement_ids = params.placementIds;
+  return json;
+}
 
 export class ProfilesResource {
   private client: PostProxy;
@@ -391,6 +407,126 @@ export class ProfilesResource {
     )) as Record<string, unknown>;
   }
 
+  // Facebook only. Who was invited to collaborate on a published reel, and
+  // whether they accepted. `postId` is the Postproxy post id.
+  async facebookReelCollaborators(
+    id: string,
+    postId: string,
+    options: { profileGroupId?: string } = {},
+  ): Promise<FacebookReelCollaboratorsResponse> {
+    return (await this.client.request(
+      "GET",
+      `/profiles/${id}/facebook/reel_collaborators`,
+      { params: { post_id: postId }, profileGroupId: options.profileGroupId },
+    )) as FacebookReelCollaboratorsResponse;
+  }
+
+  // People banned from the Page. Follow `next_cursor` with `after`.
+  async facebookBlockedUsers(
+    id: string,
+    pageId: string,
+    options: { limit?: number; after?: string; profileGroupId?: string } = {},
+  ): Promise<FacebookBlockedUsersResponse> {
+    const params: Record<string, string> = { page_id: pageId };
+    if (options.limit != null) params.limit = String(options.limit);
+    if (options.after) params.after = options.after;
+
+    return (await this.client.request(
+      "GET",
+      `/profiles/${id}/facebook/blocked_users`,
+      { params, profileGroupId: options.profileGroupId },
+    )) as FacebookBlockedUsersResponse;
+  }
+
+  // `user` is a numeric Facebook user id.
+  async facebookBlockedUserStatus(
+    id: string,
+    pageId: string,
+    user: string,
+    options: { profileGroupId?: string } = {},
+  ): Promise<FacebookBlockedUserStatus> {
+    return (await this.client.request(
+      "GET",
+      `/profiles/${id}/facebook/blocked_user_status`,
+      {
+        params: { page_id: pageId, user },
+        profileGroupId: options.profileGroupId,
+      },
+    )) as FacebookBlockedUserStatus;
+  }
+
+  // Ban up to 50 people from the Page. `users` are numeric Facebook user ids;
+  // each one lands in `succeeded` or `failed`.
+  async blockFacebookUsers(
+    id: string,
+    pageId: string,
+    users: string[],
+    options: { profileGroupId?: string; idempotencyKey?: string } = {},
+  ): Promise<FacebookBlockUsersResult> {
+    return (await this.client.request(
+      "POST",
+      `/profiles/${id}/facebook/block_users`,
+      {
+        json: { page_id: pageId, users },
+        profileGroupId: options.profileGroupId,
+        idempotencyKey: options.idempotencyKey,
+      },
+    )) as FacebookBlockUsersResult;
+  }
+
+  async unblockFacebookUsers(
+    id: string,
+    pageId: string,
+    users: string[],
+    options: { profileGroupId?: string; idempotencyKey?: string } = {},
+  ): Promise<FacebookBlockUsersResult> {
+    return (await this.client.request(
+      "POST",
+      `/profiles/${id}/facebook/unblock_users`,
+      {
+        json: { page_id: pageId, users },
+        profileGroupId: options.profileGroupId,
+        idempotencyKey: options.idempotencyKey,
+      },
+    )) as FacebookBlockUsersResult;
+  }
+
+  // TikTok only. The creator's posting settings: allowed privacy levels,
+  // disabled interactions and the longest video they can post.
+  async tiktokCreatorInfo(
+    id: string,
+    options: { profileGroupId?: string } = {},
+  ): Promise<TikTokCreatorInfoResponse> {
+    return (await this.client.request(
+      "GET",
+      `/profiles/${id}/tiktok/creator_info`,
+      { profileGroupId: options.profileGroupId },
+    )) as TikTokCreatorInfoResponse;
+  }
+
+  // TikTok Business login only. Trending Commercial Music Library tracks, up
+  // to 100. Use a track's `song_clip_id` as the post's `audio_id`.
+  async tiktokTrendingMusic(
+    id: string,
+    options: {
+      genre?: string;
+      dateRange?: TikTokMusicDateRange;
+      countryCode?: string;
+      profileGroupId?: string;
+    } = {},
+  ): Promise<TikTokTrendingMusicResponse> {
+    const params: Record<string, string> = {};
+    if (options.genre) params.genre = options.genre;
+    if (options.dateRange) params.date_range = options.dateRange;
+    if (options.countryCode) params.country_code = options.countryCode;
+
+    return (await this.client.request(
+      "GET",
+      `/profiles/${id}/tiktok/trending_music`,
+      { params, profileGroupId: options.profileGroupId },
+    )) as TikTokTrendingMusicResponse;
+  }
+
   // Move the profile (with its placements) to another profile group.
   async assignToGroup(
     id: string,
@@ -432,16 +568,19 @@ export class ProfilesResource {
   // poll `postSync()` with the returned id for progress. Only one backfill
   // runs per profile; starting a second throws a `ConflictError` carrying the
   // running one's `profile_sync_id`.
+  //
+  // `placementIds` limits the walk to those placements (Facebook, LinkedIn
+  // and Google Business only).
   async backfillPosts(
     id: string,
-    params: { from: string },
+    params: { from: string; placementIds?: string[] },
     options: { profileGroupId?: string; idempotencyKey?: string } = {},
   ): Promise<PostSync> {
     return (await this.client.request(
       "POST",
       `/profiles/${id}/backfill_posts`,
       {
-        json: { from: params.from },
+        json: backfillBody(params),
         profileGroupId: options.profileGroupId,
         idempotencyKey: options.idempotencyKey,
       },
@@ -486,17 +625,17 @@ export class ProfilesResource {
   }
 
   // Imports DM history back to `from`. Like `backfillPosts()`, runs in the
-  // background and only one runs per profile.
+  // background and only one runs per profile. `placementIds` is Facebook only.
   async backfillChats(
     id: string,
-    params: { from: string },
+    params: { from: string; placementIds?: string[] },
     options: { profileGroupId?: string; idempotencyKey?: string } = {},
   ): Promise<ChatSync> {
     return (await this.client.request(
       "POST",
       `/profiles/${id}/backfill_chats`,
       {
-        json: { from: params.from },
+        json: backfillBody(params),
         profileGroupId: options.profileGroupId,
         idempotencyKey: options.idempotencyKey,
       },

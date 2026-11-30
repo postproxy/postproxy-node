@@ -84,4 +84,16 @@ describe("Profile Groups — onboarding", () => {
     await client.profileGroups.initializeConnection("pg_1", "whatsapp", "https://app.test/cb", { onboarding: "business_app" });
     expect(getRequests()[0].body).toEqual({ platform: "whatsapp", redirect_url: "https://app.test/cb", onboarding: "business_app" });
   });
+
+  it("prefills WhatsApp business details", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { url: "https://x", success: true } });
+    await client.profileGroups.initializeConnection("pg_1", "whatsapp", "https://app.example.com/cb", {
+      business: { name: "Acme", email: "hi@acme.test", website: "https://acme.test", country: "US" },
+    });
+    expect(getRequests()[0].body).toEqual({
+      platform: "whatsapp",
+      redirect_url: "https://app.example.com/cb",
+      business: { name: "Acme", email: "hi@acme.test", website: "https://acme.test", country: "US" },
+    });
+  });
 });

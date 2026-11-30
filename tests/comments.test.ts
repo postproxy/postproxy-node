@@ -375,4 +375,15 @@ describe("Comments Resource — edit, pin, rich private replies", () => {
     await client.comments.listAll({ placementId: "page_1" });
     expect(new URL(getRequests()[0].url).searchParams.get("placement_id")).toBe("page_1");
   });
+
+  it("creates a comment with an attachment and no text", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { id: "c1" } });
+    await client.comments.create("post_1", "prof_1", null, { media: ["https://example.com/a.jpg"] });
+    await client.comments.create("post_1", "prof_1", "Look", {
+      media: [{ content_type: "image/png", base64: "aGk=" }],
+    });
+    const [urlOnly, inline] = getRequests();
+    expect(urlOnly.body).toEqual({ media: ["https://example.com/a.jpg"] });
+    expect(inline.body).toEqual({ text: "Look", media: [{ content_type: "image/png", base64: "aGk=" }] });
+  });
 });

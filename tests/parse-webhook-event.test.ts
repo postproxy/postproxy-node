@@ -357,3 +357,88 @@ describe("parseWebhookEvent — events added since 1.13", () => {
     expect(event.data.status).toBe("APPROVED");
   });
 });
+
+describe("parseWebhookEvent — ads events", () => {
+  const types = [
+    "ad.created",
+    "ad.updated",
+    "ad.status_changed",
+    "ad.approved",
+    "ad.rejected",
+    "ad.delivery_issue",
+    "ad.deleted",
+    "campaign.created",
+    "campaign.updated",
+    "campaign.status_changed",
+    "ad_set.created",
+    "ad_set.updated",
+    "ad_set.status_changed",
+    "ad_account.status_changed",
+    "ad_account.synced",
+    "ad_account.sync_failed",
+    "ad_account.spend_synced",
+  ];
+
+  for (const type of types) {
+    it(`accepts ${type}`, () => {
+      const event = parseWebhookEvent(envelope(type, { id: "x" }));
+      expect(event.type).toBe(type);
+    });
+  }
+
+  it("narrows ad.status_changed", () => {
+    const event = parseWebhookEvent(
+      envelope("ad.status_changed", {
+        id: "ad_1",
+        kind: "ad",
+        platform: "meta_ads",
+        status: "paused",
+        previous_status: "active",
+        metrics: {},
+      }),
+    );
+    if (event.type !== "ad.status_changed") throw new Error("narrowing failed");
+    expect(event.data.kind).toBe("ad");
+    expect(event.data.status).toBe("paused");
+    expect(event.data.previous_status).toBe("active");
+  });
+
+  it("narrows campaign.updated", () => {
+    const event = parseWebhookEvent(
+      envelope("campaign.updated", { id: "camp_1", kind: "campaign", changes: ["budget", "name"] }),
+    );
+    if (event.type !== "campaign.updated") throw new Error("narrowing failed");
+    expect(event.data.changes).toEqual(["budget", "name"]);
+  });
+
+  it("narrows ad_account events", () => {
+    const synced = parseWebhookEvent(
+      envelope("ad_account.synced", {
+        id: "acc_1",
+        platform: "google_ads",
+        status: "active",
+        sync: { campaigns: 3, ad_sets: 7, ads: 12 },
+      }),
+    );
+    if (synced.type !== "ad_account.synced") throw new Error("narrowing failed");
+    expect(synced.data.sync?.ads).toBe(12);
+
+    const failed = parseWebhookEvent(
+      envelope("ad_account.sync_failed", {
+        id: "acc_1",
+        error: { category: "token_invalid", message: "Reconnect the profile" },
+      }),
+    );
+    if (failed.type !== "ad_account.sync_failed") throw new Error("narrowing failed");
+    expect(failed.data.error?.category).toBe("token_invalid");
+
+    const spend = parseWebhookEvent(
+      envelope("ad_account.spend_synced", {
+        id: "acc_1",
+        spend: { date: "2026-11-29", amount: 42.5, currency: "USD" },
+      }),
+    );
+    if (spend.type !== "ad_account.spend_synced") throw new Error("narrowing failed");
+    expect(spend.data.spend?.amount).toBe(42.5);
+  });
+});

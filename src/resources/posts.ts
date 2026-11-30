@@ -72,6 +72,9 @@ async function appendPlatformParams(
         for (const item of value) {
           formData.append(`platforms[${platform}][${key}][]`, String(item));
         }
+      } else if (typeof value === "object") {
+        // Nested objects (`comment_dm`) travel as a JSON string.
+        formData.set(`platforms[${platform}][${key}]`, JSON.stringify(value));
       } else {
         formData.set(`platforms[${platform}][${key}]`, String(value));
       }
@@ -92,6 +95,11 @@ export class PostsResource {
     status?: PostStatus;
     platforms?: Platform[];
     scheduledAfter?: Date | string;
+    // Only posts sent to this profile.
+    profileId?: string;
+    // Return each post in full, with `media`, insights and attachments.
+    // Caps `perPage` at 100.
+    includeMedia?: boolean;
     profileGroupId?: string;
   } = {}): Promise<PaginatedResponse<Post>> {
     const params: Record<string, string> = {};
@@ -105,6 +113,11 @@ export class PostsResource {
         options.scheduledAfter instanceof Date
           ? options.scheduledAfter.toISOString()
           : options.scheduledAfter;
+    }
+
+    if (options.profileId) params.profile_id = options.profileId;
+    if (options.includeMedia != null) {
+      params.include_media = String(options.includeMedia);
     }
 
     return (await this.client.request("GET", "/posts", {

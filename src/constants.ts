@@ -1,6 +1,6 @@
 export const BASE_URL = "https://api.postproxy.dev";
 
-export const VERSION = "1.15.0";
+export const VERSION = "1.16.0";
 
 export type Platform =
   | "facebook"
@@ -14,7 +14,13 @@ export type Platform =
   | "bluesky"
   | "telegram"
   | "google_business"
-  | "whatsapp";
+  | "whatsapp"
+  // Ads connections are profiles of their own; they can't be posted to.
+  | "meta_ads"
+  | "google_ads"
+  | "linkedin_ads"
+  | "pinterest_ads"
+  | "tiktok_ads";
 
 export type ProfileStatus = "active" | "expired" | "inactive";
 
@@ -87,6 +93,60 @@ export type MessageStatus =
   | "failed"
   | "received";
 
+// Ads profiles connect per network; an ad account belongs to one of them.
+export type AdPlatform =
+  | "meta_ads"
+  | "google_ads"
+  | "linkedin_ads"
+  | "pinterest_ads"
+  | "tiktok_ads";
+
+export type AdKind = "campaign" | "ad_set" | "ad";
+
+// Normalized delivery status, the same across networks.
+export type AdDeliveryStatus =
+  | "active"
+  | "pending_review"
+  | "paused"
+  | "rejected"
+  | "error"
+  | "completed"
+  | "archived"
+  | "deleted";
+
+// What you can set on create and in bulk status updates. Updates also take
+// "archived" on Meta, LinkedIn and Pinterest.
+export type AdWriteStatus = "active" | "paused";
+
+export type AdAccountStatus = "active" | "restricted" | "disabled" | "closed";
+
+export type AdAccountHealthStatus = "ok" | "attention" | "blocked";
+
+export type AdType = "boost" | "standalone";
+
+// List filter: everything, or only what was created through Postproxy.
+export type AdSource = "all" | "postproxy";
+
+export type AdSort = "newest" | "oldest" | "spend_desc" | "spend_asc";
+
+export type AdTreeDepth = "campaign" | "ad_set" | "ad";
+
+export type AdInsightsLevel = "account" | "campaign" | "ad_set" | "ad";
+
+export type AdReviewStatus =
+  | "pending"
+  | "approved"
+  | "approved_limited"
+  | "rejected";
+
+export type AdBudgetType = "daily" | "lifetime";
+
+export type AdBudgetLevel = "ad_set" | "campaign";
+
+export type AdKeywordMatchType = "exact" | "phrase" | "broad";
+
+export type TikTokMusicDateRange = "1DAY" | "7DAY" | "30DAY";
+
 export const WEBHOOK_EVENT_TYPES = [
   "post.processed",
   "post.imported",
@@ -131,6 +191,23 @@ export const WEBHOOK_EVENT_TYPES = [
   "placement.name_status_updated",
   "placement.quality_updated",
   "whatsapp.automatic_event",
+  "ad.created",
+  "ad.updated",
+  "ad.status_changed",
+  "ad.approved",
+  "ad.rejected",
+  "ad.delivery_issue",
+  "ad.deleted",
+  "campaign.created",
+  "campaign.updated",
+  "campaign.status_changed",
+  "ad_set.created",
+  "ad_set.updated",
+  "ad_set.status_changed",
+  "ad_account.status_changed",
+  "ad_account.synced",
+  "ad_account.sync_failed",
+  "ad_account.spend_synced",
 ] as const;
 
 export type WebhookEventType = (typeof WEBHOOK_EVENT_TYPES)[number];

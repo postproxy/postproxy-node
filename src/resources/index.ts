@@ -10,3 +10,10 @@ export { ApiKeysResource } from "./api-keys";
 export { GoogleBusinessResource } from "./google-business";
 export { WhatsAppTemplatesResource } from "./whatsapp-templates";
 export { WhatsAppResource } from "./whatsapp";
+export {
+  AdsResource,
+  AdAccountsResource,
+  AdCampaignsResource,
+  AdSetsResource,
+  AdKeywordsResource,
+} from "./ads";

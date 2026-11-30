@@ -8,6 +8,8 @@ import {
   BadRequestError,
   ForbiddenError,
   RateLimitError,
+  NotSupportedError,
+  ServiceUnavailableError,
 } from "./exceptions";
 import { PostsResource } from "./resources/posts";
 import { ProfilesResource } from "./resources/profiles";
@@ -23,6 +25,7 @@ import { ApiKeysResource } from "./resources/api-keys";
 import { GoogleBusinessResource } from "./resources/google-business";
 import { WhatsAppTemplatesResource } from "./resources/whatsapp-templates";
 import { WhatsAppResource } from "./resources/whatsapp";
+import { AdsResource } from "./resources/ads";
 
 export interface PostProxyOptions {
   baseUrl?: string;
@@ -48,6 +51,7 @@ export class PostProxy {
   readonly googleBusiness: GoogleBusinessResource;
   readonly whatsappTemplates: WhatsAppTemplatesResource;
   readonly whatsapp: WhatsAppResource;
+  readonly ads: AdsResource;
 
   constructor(apiKey: string, options: PostProxyOptions = {}) {
     this.apiKey = apiKey;
@@ -68,6 +72,7 @@ export class PostProxy {
     this.googleBusiness = new GoogleBusinessResource(this);
     this.whatsappTemplates = new WhatsAppTemplatesResource(this);
     this.whatsapp = new WhatsAppResource(this);
+    this.ads = new AdsResource(this);
   }
 
   async request(
@@ -178,6 +183,16 @@ export class PostProxy {
         throw new ValidationError(message, responseBody);
       case 400:
         throw new BadRequestError(message, responseBody);
+      case 501:
+        throw new NotSupportedError(message, responseBody);
+      case 503: {
+        const retryAfter = Number(response.headers.get("retry-after"));
+        throw new ServiceUnavailableError(
+          message,
+          responseBody,
+          Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null,
+        );
+      }
       default:
         throw new PostProxyError(message, response.status, responseBody);
     }

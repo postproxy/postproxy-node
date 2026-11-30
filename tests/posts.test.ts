@@ -521,6 +521,18 @@ describe("Posts Resource — cover_file", () => {
     expect(fd.getAll("media[]")).toEqual(["https://a.test/clip.mp4"]);
   });
 
+  it("sends comment_dm as a JSON string in multipart requests", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { id: "p" } });
+    const commentDm = { keywords: ["guide"], text: "Here you go", delay_seconds: 30 };
+    await client.posts.create("New reel", ["ig-profile"], {
+      media: ["https://a.test/reel.mp4"],
+      platforms: { instagram: { format: "reel", cover_file: localFile, comment_dm: commentDm } },
+    });
+    const fd = getRequests()[0].body as FormData;
+    expect(fd).toBeInstanceOf(FormData);
+    expect(JSON.parse(fd.get("platforms[instagram][comment_dm]") as string)).toEqual(commentDm);
+  });
+
   it("uploads a local cover_file on update", async () => {
     const { client, getRequests } = createMockClient({ responseBody: { id: "p" } });
     await client.posts.update("post-1", {
@@ -541,5 +553,31 @@ describe("Posts Resource — cover_file", () => {
     const body = getRequests()[0].body as Record<string, unknown>;
     expect(body).not.toBeInstanceOf(FormData);
     expect(body.platforms).toEqual({ pinterest: { board_id: "b1", cover_file: dataUrl } });
+  });
+
+  it("lists posts with media for one profile", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { total: 0, page: 1, per_page: 10, data: [] } });
+    await client.posts.list({ profileId: "prof_1", includeMedia: true });
+    const url = new URL(getRequests()[0].url);
+    expect(url.searchParams.get("profile_id")).toBe("prof_1");
+    expect(url.searchParams.get("include_media")).toBe("true");
+  });
+
+  it("updates comment_dm on a published post with platforms only", async () => {
+    const { client, getRequests } = createMockClient({ responseBody: { id: "post_1" } });
+    await client.posts.update("post_1", {
+      platforms: {
+        instagram: { comment_dm: { keywords: ["guide"], text: "Here you go", delay_seconds: 30 } },
+        facebook: { comment_dm: null },
+      },
+    });
+    const [req] = getRequests();
+    expect(req.method).toBe("PATCH");
+    expect(req.body).toEqual({
+      platforms: {
+        instagram: { comment_dm: { keywords: ["guide"], text: "Here you go", delay_seconds: 30 } },
+        facebook: { comment_dm: null },
+      },
+    });
   });
 });

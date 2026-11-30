@@ -3,6 +3,7 @@ import type {
   ProfileGroup,
   ListResponse,
   DeleteResponse,
+  ConnectionBusiness,
   ConnectionResponse,
   OAuthConnectionResponse,
   BlueskyConnectionResponse,
@@ -53,6 +54,7 @@ export class ProfileGroupsResource {
   // `onboarding` picks the flow: Instagram `"instagram"` (default) or
   // `"facebook"` (Facebook login — needed for reel music); WhatsApp `"api"` or
   // `"business_app"`. `refreshConnection` re-authorizes an existing profile.
+  // Ads platforms (`meta_ads`, `google_ads`, ...) are in private testing.
   async initializeConnection(
     id: string,
     platform: Platform,
@@ -60,6 +62,8 @@ export class ProfileGroupsResource {
     extra: Record<string, unknown> & {
       onboarding?: ConnectionOnboarding;
       refresh_connection?: boolean;
+      // WhatsApp only: prefills the business details in Meta's signup.
+      business?: ConnectionBusiness;
     } = {},
   ): Promise<ConnectionResponse> {
     const body: Record<string, unknown> = { platform, ...extra };

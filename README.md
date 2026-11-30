@@ -95,6 +95,9 @@ const page = await client.posts.list({
   scheduledAfter: "2025-06-01T00:00:00Z",
 });
 
+// Posts sent to one profile, in full (media, insights, attachments). perPage is capped at 100
+const full = await client.posts.list({ profileId: "profile-id", includeMedia: true, perPage: 50 });
+
 // Get a single post
 const post = await client.posts.get("post-id");
 
@@ -205,6 +208,44 @@ await client.posts.create("Summer vibes", ["ig-profile"], {
     instagram: { format: "reel", audio_id: "1234567890", audio_volume: 60, video_volume: 30 },
   },
 });
+
+// TikTok (Business login) with a trending track: audio_id is a song_clip_id from
+// client.profiles.tiktokTrendingMusic()
+await client.posts.create("New drop", ["tt-profile"], {
+  media: ["https://example.com/video.mp4"],
+  platforms: { tiktok: { format: "video", audio_id: "song-clip-id", audio_volume: 60, video_volume: 20 } },
+});
+
+// Facebook reel with a location and collaborator Pages
+await client.posts.create("Opening night", ["fb-profile"], {
+  media: ["https://example.com/reel.mp4"],
+  platforms: {
+    facebook: { format: "reel", page_id: "page-id", location_id: "1234567890", collaborators: ["9876543210"] },
+  },
+});
+
+// Comment to DM (Facebook and Instagram posts and reels): people who comment a
+// keyword get a private reply
+await client.posts.create("Comment GUIDE and we'll send it over", ["ig-profile"], {
+  media: ["https://example.com/reel.mp4"],
+  platforms: {
+    instagram: {
+      format: "reel",
+      comment_dm: {
+        keywords: ["guide"],
+        text: "Here's the guide: https://example.com/guide",
+        public_reply: "Sent! Check your DMs",
+        delay_seconds: 30,
+      },
+    },
+  },
+});
+
+// Add, change or remove comment_dm on a published post: send only `platforms`
+await client.posts.update("post-id", {
+  platforms: { instagram: { comment_dm: { keywords: ["guide", "link"], text: "Here you go" } } },
+});
+await client.posts.update("post-id", { platforms: { instagram: { comment_dm: null } } });
 
 // Skip the duplicate check (otherwise an identical post submitted moments
 // ago raises ConflictError)
@@ -507,6 +548,14 @@ const comment = await client.comments.create("post-id", "profile-id", "Great pos
 // Reply to a comment
 const reply = await client.comments.create("post-id", "profile-id", "Thanks!", {
   parentId: "comment-id",
+});
+
+// Attach one image (Facebook, Threads) or video (Threads); text may be null
+await client.comments.create("post-id", "profile-id", "Like this one", {
+  media: ["https://example.com/photo.jpg"],
+});
+await client.comments.create("post-id", "profile-id", null, {
+  media: [{ content_type: "image/png", base64: "iVBORw0KGgo..." }],
 });
 
 // Delete a comment
@@ -933,6 +982,30 @@ await client.profiles.updateFacebookPage("fb-profile-id", "page-id", {
   website: "https://example.com",
 });
 
+// Facebook reels: who was invited to collaborate, and whether they accepted
+const { collaborators } = await client.profiles.facebookReelCollaborators("fb-profile-id", "post-id");
+console.log(collaborators.map((c) => `${c.name}: ${c.invite_status}`));
+
+// Facebook Page bans (users are numeric Facebook user ids, up to 50 per call)
+const { blocked_users, next_cursor: nextBlocked } =
+  await client.profiles.facebookBlockedUsers("fb-profile-id", "page-id", { limit: 50 });
+const status = await client.profiles.facebookBlockedUserStatus("fb-profile-id", "page-id", "1234567890");
+const blocked = await client.profiles.blockFacebookUsers("fb-profile-id", "page-id", ["1234567890"]);
+console.log(blocked.succeeded, blocked.failed);
+await client.profiles.unblockFacebookUsers("fb-profile-id", "page-id", ["1234567890"]);
+
+// TikTok: the creator's posting settings (allowed privacy levels, max video length)
+const { data: creator } = await client.profiles.tiktokCreatorInfo("tt-profile-id");
+console.log(creator.privacy_level_options, creator.max_video_post_duration_sec);
+
+// TikTok (Business login): trending music — use a song_clip_id as platforms.tiktok.audio_id
+const { data: tracks } = await client.profiles.tiktokTrendingMusic("tt-profile-id", {
+  genre: "POP",
+  dateRange: "7DAY", // "1DAY" | "7DAY" | "30DAY"
+  countryCode: "US",
+});
+console.log(tracks[0]?.commercial_music_name, tracks[0]?.trending_song_clip?.song_clip_id);
+
 // Ice breakers (Instagram DMs): FAQ prompts shown when a user opens a chat
 const { ice_breakers } = await client.profiles.iceBreakers("profile-id");
 
@@ -961,6 +1034,9 @@ const sync = await client.profiles.backfillPosts("profile-id", {
   from: "2025-01-01",
 });
 console.log(sync.id, sync.status); // "sync456def" "pending"
+
+// Facebook, LinkedIn and Google Business: only some placements
+await client.profiles.backfillPosts("fb-profile-id", { from: "2025-01-01", placementIds: ["page-id"] });
 
 // Poll it to completion — finished when status is "completed" or "failed"
 let run = await client.profiles.postSync("profile-id", sync.id);
@@ -1019,6 +1095,8 @@ are `ChatSync` records (`chats_seen`, `messages_imported`, `oldest_updated_at`).
 
 ```typescript
 const run = await client.profiles.backfillChats("profile-id", { from: "2026-01-01" });
+// Facebook: only some Pages
+await client.profiles.backfillChats("fb-profile-id", { from: "2026-01-01", placementIds: ["page-id"] });
 const latest = await client.profiles.chatSync("profile-id", run.id);
 const runs = await client.profiles.chatSyncs("profile-id", { status: "completed" });
 ```
@@ -1056,6 +1134,11 @@ await client.profileGroups.connectOAuth("pg-id", "instagram", "https://yourapp.c
 });
 await client.profileGroups.connectOAuth("pg-id", "whatsapp", "https://yourapp.com/callback", {
   onboarding: "business_app",
+});
+
+// WhatsApp: prefill the business details in Meta's signup
+await client.profileGroups.initializeConnection("pg-id", "whatsapp", "https://yourapp.com/callback", {
+  business: { name: "Acme", email: "hello@acme.com", website: "https://acme.com", country: "US" },
 });
 
 // Re-authorize an existing connection
@@ -1234,6 +1317,184 @@ const file = await wa.media("wa-profile-id", "phone-number-id", "media-id");
 console.log(file.contentType, file.data.byteLength);
 ```
 
+### Ads
+
+Manage ads on Meta, Google, LinkedIn, Pinterest and TikTok through one API. Ads connections are in
+private preview. Everything lives on `client.ads`, with `accounts`, `campaigns`, `adSets` and
+`keywords` underneath.
+
+Campaigns, ad sets and ads share one object shape (`Ad`, told apart by `kind`). Its common fields
+are typed; network-specific parts (`targeting`, `creative`, `budget`, `metrics`, ...) are open
+objects. Create, update and boost bodies differ per network, so they are sent as you write them,
+with the API's snake_case keys. Whatever a network has no equivalent for throws a
+`NotSupportedError` (501).
+
+```typescript
+// Ad accounts — one per connected ads profile
+const { data: accounts } = await client.ads.accounts.list({ platform: "meta_ads" });
+const account = await client.ads.accounts.get("ad-account-id", { live: true }); // refetch from the network
+const health = await client.ads.accounts.health("ad-account-id");
+if (!health.ready) console.log(health.blockers);
+const { data: identities } = await client.ads.accounts.identities("tiktok-ad-account-id"); // TikTok only
+
+// Boost a published post (not available on Google)
+const ad = await client.ads.boostPost({
+  ad_account_id: "ad-account-id",
+  post_id: "post-id", // or platform_post_id
+  goal: "engagement",
+  budget: { amount: 10, type: "daily" },
+  schedule: { start: "2026-12-01T00:00:00Z", end: "2026-12-08T00:00:00Z" },
+  targeting: { locations: { countries: ["US"] }, age_min: 25, age_max: 45 },
+});
+
+// Create a standalone ad; the campaign and ad set are created with it
+const created = await client.ads.create(
+  {
+    ad_account_id: "ad-account-id",
+    page_id: "facebook-page-id",
+    link: "https://example.com",
+    headline: "Spring sale",
+    body: "20% off everything this week",
+    media: ["https://example.com/banner.jpg"],
+    goal: "traffic",
+    budget: { amount: 15, type: "daily" },
+    targeting: { locations: { countries: ["US"] } },
+    call_to_action: { type: "SHOP_NOW" },
+    status: "paused",
+  },
+  { idempotencyKey: "spring-sale-1" },
+);
+
+// Or build the tree yourself, then attach to it
+const campaign = await client.ads.campaigns.create({ ad_account_id: "ad-account-id", name: "Spring", goal: "traffic" });
+const adSet = await client.ads.adSets.create({
+  ad_account_id: "ad-account-id",
+  campaign_id: campaign.id,
+  name: "US 25-45",
+  budget: { amount: 15, type: "daily" },
+  targeting: { locations: { countries: ["US"] }, age_min: 25, age_max: 45 },
+});
+await client.ads.create({ ad_account_id: "ad-account-id", attach_to: { ad_set_id: adSet.id } /* creative... */ });
+
+// Dry run (Meta and Google): nothing is created
+const check = await client.ads.create({ ad_account_id: "ad-account-id", validate_only: true /* ... */ });
+console.log(check.valid, check.validated);
+```
+
+List, read and change — the same methods exist on `ads`, `ads.adSets` and `ads.campaigns`:
+
+```typescript
+const ads = await client.ads.list({
+  status: ["active", "paused"],
+  adAccountId: "ad-account-id",
+  campaignId: "campaign-id",
+  hasDelivery: true,
+  search: "spring",
+  sort: "spend_desc", // "newest" | "oldest" | "spend_desc" | "spend_asc"
+  page: 1,
+  perPage: 50,
+});
+console.log(ads.total, ads.data[0]?.metrics.spend);
+
+// Campaigns with ad sets and ads nested
+const tree = await client.ads.tree({ adAccountId: "ad-account-id", depth: "ad" });
+for (const c of tree.data) console.log(c.name, c.ad_sets?.length);
+
+await client.ads.update("ad-id", { name: "Renamed" });
+await client.ads.adSets.update("ad-set-id", { bid_amount: 1.5 });
+await client.ads.campaigns.update("campaign-id", { budget: { amount: 25, type: "daily" } });
+
+const paused = await client.ads.pause("ad-id"); // also resume(), archive()
+console.log(paused.updated, paused.skipped_reason);
+
+// Up to 50 campaigns at once
+const { data: results } = await client.ads.campaigns.updateStatuses(["campaign-1", "campaign-2"], "paused");
+
+const deleted = await client.ads.campaigns.delete("campaign-id");
+console.log(deleted.removed_parents);
+```
+
+Analytics and insights:
+
+```typescript
+// One object: summary, daily rows and optional breakdowns (default: last 30 days)
+const analytics = await client.ads.analytics("ad-id", {
+  from: "2026-11-01",
+  to: "2026-11-30",
+  breakdowns: ["age", "gender"],
+});
+console.log(analytics.summary.spend, analytics.daily.length, analytics.breakdowns.age);
+
+// Many objects in one ad account, day by day
+const insights = await client.ads.insights({
+  level: "campaign", // "account" | "campaign" | "ad_set" | "ad"
+  adAccountId: "ad-account-id", // or ids: ["campaign-1", "campaign-2"]
+  metrics: ["spend", "impressions", "clicks"],
+});
+console.log(insights.totals, insights.next_page_token);
+
+const review = await client.ads.review("ad-id");
+const preview = await client.ads.preview("ad-id", { formats: ["MOBILE_FEED_STANDARD"] }); // Meta, Pinterest
+```
+
+Targeting lookups:
+
+```typescript
+// Find ids to put in `targeting`; the accepted types depend on the network
+const { data: interests } = await client.ads.searchTargeting({ type: "interest", q: "coffee" });
+const { data: cities } = await client.ads.searchTargeting({
+  type: "location",
+  q: "berlin",
+  locationType: "city",
+  countryCode: "DE",
+});
+
+const { data: categories } = await client.ads.browseTargeting({ adAccountId: "ad-account-id" }); // Meta
+const dsa = await client.ads.dsaRecommendations({ adAccountId: "ad-account-id" }); // Meta
+
+// Google campaigns: locations, languages, device bid modifiers and the ad schedule
+const targeting = await client.ads.campaigns.targeting("campaign-id");
+await client.ads.campaigns.updateTargeting("campaign-id", {
+  locations: ["2840"],
+  devices: [{ device: "mobile", bid_modifier: 1.2 }],
+});
+await client.ads.campaigns.updateAdSchedule("campaign-id", [
+  { day: "monday", start: "09:00", end: "17:00", bid_modifier: 1.5 },
+]);
+```
+
+Keywords (Google and Pinterest; search terms, ideas and historical metrics are Google only). Keyword
+ids are the network's own, e.g. `"<adGroupId>~<criterionId>"` on Google:
+
+```typescript
+const kw = client.ads.keywords;
+
+const { data: keywords } = await kw.list({ adAccountId: "ad-account-id", adSetId: "ad-set-id" });
+await kw.create({
+  adAccountId: "ad-account-id",
+  adSetId: "ad-set-id",
+  keywords: ["running shoes", { text: "trail shoes", match_type: "phrase", bid: 1.2 }],
+});
+await kw.update(keywords[0].id, { adAccountId: "ad-account-id", status: "paused" });
+await kw.delete(keywords[0].id, { adAccountId: "ad-account-id" });
+
+const { data: negatives } = await kw.listNegative({ adAccountId: "ad-account-id", campaignId: "campaign-id" });
+await kw.createNegative({ adAccountId: "ad-account-id", campaignId: "campaign-id", keywords: ["free"] });
+await kw.deleteNegative(negatives[0].id, { adAccountId: "ad-account-id" });
+
+const { data: terms } = await kw.searchTerms({ adAccountId: "ad-account-id", campaignId: "campaign-id" });
+const { data: ideas } = await kw.generateIdeas({ adAccountId: "ad-account-id", keywords: ["shoes"], url: "https://example.com" });
+const { data: history } = await kw.historicalMetrics({ adAccountId: "ad-account-id", keywords: ["shoes"] });
+```
+
+Lists stored by Postproxy (`list`, `tree`, `accounts.list`) are paginated (`total`, `page`,
+`per_page`). Lists read straight from the network (keywords, search terms, targeting, identities)
+return `{ data, next_page_token, cached }` and are cached for a few seconds.
+
+Ads webhooks — `ad.*`, `ad_set.*`, `campaign.*` (`AdEventData`: the ad object plus `changes` /
+`previous_status`) and `ad_account.*` (`AdAccountEventData`: the ad account plus `previous_status`,
+`sync`, `error` or `spend`) — are parsed by `parseWebhookEvent()` like every other event.
+
 ### Profile stats
 
 Retrieve the per-profile stats timeseries. `placementId` is required for `facebook`, `linkedin`, and `telegram` profiles (channels/orgs each have their own series); omit it for other networks.
@@ -1282,6 +1543,8 @@ import {
   ConflictError,         // 409
   ValidationError,       // 422
   RateLimitError,        // 429
+  NotSupportedError,     // 501
+  ServiceUnavailableError, // 503
 } from "postproxy-sdk";
 
 try {
@@ -1305,6 +1568,8 @@ try {
 | 409 | `ConflictError` | Duplicate submission (`response.duplicate_post_id`), a backfill already running (`response.profile_sync_id`), or an in-flight `Idempotency-Key` |
 | 422 | `ValidationError` | Validation failed |
 | 429 | `RateLimitError` | Posting rate limit reached, or the platform is rate-limiting — `retryAfter` holds the `Retry-After` seconds |
+| 501 | `NotSupportedError` | The network has no equivalent for the request (Ads), e.g. archiving a Google ad |
+| 503 | `ServiceUnavailableError` | The API is temporarily unavailable — `retryAfter` holds the `Retry-After` seconds |
 
 ## Types
 

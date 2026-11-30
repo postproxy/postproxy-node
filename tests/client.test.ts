@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { createMockClient } from "./setup.js";
 import { afterEach, vi } from "vitest";
-import { PostProxy, AuthenticationError, ConflictError, NotFoundError, ValidationError, BadRequestError, ForbiddenError, RateLimitError } from "../src/index.js";
+import { PostProxy, AuthenticationError, ConflictError, NotFoundError, ValidationError, BadRequestError, ForbiddenError, RateLimitError, NotSupportedError, ServiceUnavailableError } from "../src/index.js";
 
 describe("PostProxy Client", () => {
   it("sends authorization header", async () => {
@@ -174,6 +174,38 @@ describe("Error mapping (real request path)", () => {
       expect(error).toBeInstanceOf(RateLimitError);
       expect((error as RateLimitError).statusCode).toBe(429);
       expect((error as RateLimitError).retryAfter).toBe(30);
+    }
+  });
+
+  it("throws NotSupportedError on 501", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ error: "archived is not available for google_ads" }), { status: 501 }),
+    );
+    const client = new PostProxy("k", { baseUrl: "https://mock.postproxy.dev" });
+    try {
+      await client.ads.archive("ad_1");
+      expect.unreachable();
+    } catch (error) {
+      expect(error).toBeInstanceOf(NotSupportedError);
+      expect((error as NotSupportedError).statusCode).toBe(501);
+      expect((error as NotSupportedError).message).toBe("archived is not available for google_ads");
+    }
+  });
+
+  it("throws ServiceUnavailableError on 503 with retryAfter", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ error: "The API is temporarily unavailable. Please retry in a moment." }), {
+        status: 503,
+        headers: { "Retry-After": "30" },
+      }),
+    );
+    const client = new PostProxy("k", { baseUrl: "https://mock.postproxy.dev" });
+    try {
+      await client.profiles.list();
+      expect.unreachable();
+    } catch (error) {
+      expect(error).toBeInstanceOf(ServiceUnavailableError);
+      expect((error as ServiceUnavailableError).retryAfter).toBe(30);
     }
   });
 

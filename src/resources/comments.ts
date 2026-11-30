@@ -2,6 +2,7 @@ import type { PostProxy } from "../client";
 import type {
   BulkComment,
   Comment,
+  CommentMediaInput,
   Message,
   MessageButton,
   MessageCard,
@@ -99,12 +100,15 @@ export class CommentsResource {
     )) as Comment;
   }
 
+  // `media` attaches one image (Facebook, Threads) or video (Threads) to the
+  // comment; `text` may then be `null`.
   async create(
     postId: string,
     profileId: string,
-    text: string,
+    text: string | null,
     options: {
       parentId?: string;
+      media?: CommentMediaInput[];
       profileGroupId?: string;
       idempotencyKey?: string;
     } = {},
@@ -113,8 +117,10 @@ export class CommentsResource {
       profile_id: profileId,
     };
 
-    const json: Record<string, unknown> = { text };
+    const json: Record<string, unknown> = {};
+    if (text != null) json.text = text;
     if (options.parentId != null) json.parent_id = options.parentId;
+    if (options.media != null) json.media = options.media;
 
     return (await this.client.request("POST", `/posts/${postId}/comments`, {
       params,

@@ -26,6 +26,6 @@ describe("User-Agent header", () => {
   });
 
   it("VERSION constant is the bumped value", () => {
-    expect(VERSION).toBe("1.15.0");
+    expect(VERSION).toBe("1.16.0");
   });
 });
